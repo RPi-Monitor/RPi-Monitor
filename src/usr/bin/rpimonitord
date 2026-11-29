@@ -182,7 +182,8 @@ sub Load
   if ( $this->{'show'} ) {
     $Data::Dumper::Indent = 1;
     print Data::Dumper->Dump([$this]);
-    die "loglevel = $loglevel\n";
+    print STDERR "loglevel = $loglevel\n";
+    exit 0;
   }
 
   $this->{'sharedmem'} = IPC::ShareLite->new(
@@ -1332,7 +1333,7 @@ use File::Basename;
 
 sub help
 {
-  die <<EOF;
+  print STDERR <<EOF;
 NAME
   rpimonitord
 
@@ -1414,6 +1415,7 @@ AUTHOR
     http://rpi-experiences.blogspot.fr
 
 EOF
+  exit 0;
 }
 
 sub writePID {
@@ -1483,7 +1485,7 @@ while($_ = shift)
   /-s(how)?/        and $configuration->{'show'}++ and next;
   /-t(imeout)?/     and $configuration->{'daemon'}->{'timeout'} = shift and next;
   /^-([v]+)$/       and $loglevel = length $1 and next;
-  /-V(ersion)?/     and die "$0 version $VERSION\n";
+  /-V(ersion)?/     and do { print STDERR "$0 version $VERSION\n"; exit 0 };
 }
 
 $configuration->{'daemon'}->{'keeplogfile'} or -f $configuration->{'daemon'}->{'logfile'} and unlink $configuration->{'daemon'}->{'logfile'};
