@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="129" height="20" role="img" aria-label="install.sh: 82.3%">
+  <title>install.sh: 82.3%</title>
+  <linearGradient id="s" x2="0" y2="100%">
+    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
+    <stop offset="1" stop-opacity=".1"/>
+  </linearGradient>
+  <clipPath id="r"><rect width="129" height="20" rx="3" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="82" height="20" fill="#555"/>
+    <rect x="82" width="47" height="20" fill="#97ca00"/>
+    <rect width="129" height="20" fill="url(#s)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+    <text x="41" y="15" fill="#010101" fill-opacity=".3">install.sh</text>
+    <text x="41" y="14">install.sh</text>
+    <text x="105" y="15" fill="#010101" fill-opacity=".3">82.3%</text>
+    <text x="105" y="14">82.3%</text>
+  </g>
+</svg>
