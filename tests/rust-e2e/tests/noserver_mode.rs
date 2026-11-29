@@ -172,7 +172,7 @@ fn no_server_mode_writes_runtime_extracted_and_postprocessed_json() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -224,7 +224,7 @@ fn runtime_extraction_handles_multiple_capture_groups_and_postprocessing() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -278,7 +278,7 @@ fn no_match_uses_configured_default_in_dynamic_json() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -332,7 +332,7 @@ fn runtime_command_expands_previously_extracted_data_values() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -385,7 +385,7 @@ fn no_server_mode_writes_static_values_extracted_at_startup() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -437,7 +437,7 @@ fn no_server_mode_writes_configured_companion_json_files() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -542,7 +542,7 @@ fn runtime_extraction_reads_flat_files_and_uses_last_matching_line() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -594,7 +594,7 @@ fn read_only_no_server_mode_does_not_write_json_files() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -657,7 +657,7 @@ fn runtime_timeout_kills_slow_source_and_continues_processing() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -721,7 +721,7 @@ fn readonly_web_server_serves_static_and_dynamic_json_over_http() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -814,7 +814,7 @@ fn readonly_web_server_rejects_unknown_http_path() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -902,7 +902,7 @@ fn web_server_serves_existing_static_files_from_webroot() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -1097,7 +1097,7 @@ fn dynamic_metric_inherits_default_interval_at_runtime() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),

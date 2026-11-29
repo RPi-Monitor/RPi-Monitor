@@ -157,7 +157,7 @@ fn launch_daemon_with_rrd_bounds(
         dir,
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "{metric_name}: daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -319,7 +319,7 @@ fn rrd_ds_has_unknown_bounds_when_no_min_max_configured() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: {:?}",
         output.status.code()
     );

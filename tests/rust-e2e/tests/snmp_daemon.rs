@@ -55,7 +55,7 @@ fn snmp_symlink_dispatches_pass_persist_ping_and_get() {
         directory.path(),
     );
     assert!(
-        matches!(launch.status.code(), Some(0 | 2 | 255)),
+        matches!(launch.status.code(), Some(0)),
         "could not launch shared-memory producer; status={:?}; stderr={:?}",
         launch.status.code(),
         String::from_utf8_lossy(&launch.stderr)

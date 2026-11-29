@@ -53,7 +53,7 @@ fn maxinterval_equals_lcm_of_all_dynamic_intervals() {
 
     // -s prints config then dies; exit 0, 2, or 255 are all valid.
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "unexpected exit code: {:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -107,7 +107,7 @@ fn maxinterval_with_single_dynamic_metric_equals_that_interval() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "unexpected exit code: {:?}",
         output.status.code()
     );
@@ -156,7 +156,7 @@ fn maxinterval_of_two_coprime_intervals_equals_their_product() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "unexpected exit code: {:?}",
         output.status.code()
     );

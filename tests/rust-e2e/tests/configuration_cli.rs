@@ -12,7 +12,7 @@ fn show_configuration(directory: &TempDir, files: &[&str]) -> String {
 
     let output = run(&args, directory.path());
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "rpimonitord --show exited unexpectedly: {:?}\nstdout:\n{}\nstderr:\n{}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),

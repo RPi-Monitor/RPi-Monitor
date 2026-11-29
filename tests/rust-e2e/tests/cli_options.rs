@@ -11,7 +11,7 @@ fn assert_version_option(option: &str) {
 
     // Native Perl exits 255 for die; Devel::Cover may rewrite this to 2.
     assert!(
-        matches!(output.status.code(), Some(2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected die exit (2 or 255), got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -54,7 +54,7 @@ fn assert_address_option(option: &str) {
 
     let output = run(&args, temp_dir.path());
     assert!(
-        matches!(output.status.code(), Some(0 | 2)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected exit code 0 or 2, got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -94,7 +94,7 @@ fn assert_delay_option(option: &str) {
 
     let output = run(&args, temp_dir.path());
     assert!(
-        matches!(output.status.code(), Some(0 | 2)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected exit code 0 or 2, got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -133,7 +133,7 @@ fn assert_noserver_option(option: &str) {
 
     let output = run(&args, temp_dir.path());
     assert!(
-        matches!(output.status.code(), Some(0 | 2)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected exit code 0 or 2, got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -173,7 +173,7 @@ fn assert_port_option(option: &str) {
 
     let output = run(&args, temp_dir.path());
     assert!(
-        matches!(output.status.code(), Some(0 | 2)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected exit code 0 or 2, got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -215,7 +215,7 @@ fn minimal_config(temp_dir: &TempDir, datastore: &str) -> std::path::PathBuf {
 
 fn assert_cli_success_or_expected_exit(option: &str, output: &std::process::Output) {
     assert!(
-        matches!(output.status.code(), Some(0 | 2)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected exit code 0 or 2, got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -255,7 +255,7 @@ fn assert_readonly_option(option: &str) {
     // With -s/--show, rpimonitord deliberately dies after dumping the configuration.
     // A direct Perl invocation reports that die as exit code 255; Devel::Cover may use 2.
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected exit code 0, 2, or 255 for --show, got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -550,7 +550,7 @@ fn combined_cli_options_are_reflected_in_configuration_dump() {
 
     let output = run(&args, temp_dir.path());
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "combined options exited unexpectedly: {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -598,7 +598,7 @@ fn zero_values_are_resolved_by_configuration_defaults() {
 
     let output = run(&args, temp_dir.path());
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "zero-valued options exited unexpectedly: {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),

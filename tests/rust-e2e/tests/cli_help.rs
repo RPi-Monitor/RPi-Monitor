@@ -7,7 +7,7 @@ fn assert_help_option(option: &str) {
     let output = run(&[OsString::from(option)], directory.path());
 
     assert!(
-        matches!(output.status.code(), Some(2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "{option}: expected help's die-shaped exit code 2 or 255, got {:?}; stdout={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),

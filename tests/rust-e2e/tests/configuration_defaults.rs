@@ -15,7 +15,7 @@ fn show_configuration(config_contents: &str) -> String {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "show mode exited unexpectedly: {:?}; stderr={}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr),

@@ -168,7 +168,7 @@ fn daemon_creates_rrd_stat_directory_and_empty_rrd() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -269,7 +269,7 @@ fn daemon_preserves_existing_dynamic_rrd() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -319,7 +319,7 @@ fn daemon_creates_dynamic_rrd_with_expected_archive_configuration() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -409,7 +409,7 @@ fn daemon_stores_unknown_rrd_value_when_dynamic_source_does_not_match() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -487,7 +487,7 @@ fn assert_dynamic_rrd_type(rrd_type: &str) {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "{rrd_type}: daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)

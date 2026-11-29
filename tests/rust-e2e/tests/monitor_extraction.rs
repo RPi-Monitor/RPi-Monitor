@@ -21,7 +21,7 @@ fn show_dynamic_configuration(source: &str, regexp: &str, postprocess: &str, def
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "rpimonitord --show failed: {:?}\nstdout:\n{}\nstderr:\n{}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),

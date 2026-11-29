@@ -131,7 +131,7 @@ fn daemon_assigns_empty_rrd_to_configured_user_and_group() {
         directory.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)

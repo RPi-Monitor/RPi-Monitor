@@ -152,7 +152,7 @@ fn background_mode_creates_pid_file_with_valid_content() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -394,7 +394,7 @@ fn show_mode_with_background_flag_does_not_create_pid_file() {
 
     // -s dies immediately: exit code 2 (via Devel::Cover) or 255 (native Perl die)
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "-s exit code unexpected: {:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)

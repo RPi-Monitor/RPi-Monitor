@@ -134,7 +134,7 @@ fn alert_configuration_fields_appear_in_show_dump() {
 
     // -s dies after printing; exit code 2 (Devel::Cover) or 255 (native die)
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "-s exit code unexpected: {:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -217,7 +217,7 @@ fn alert_raisecommand_writes_marker_file_when_trigger_fires() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -315,7 +315,7 @@ fn alert_fires_when_compound_trigger_conditions_are_all_true() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -423,7 +423,7 @@ fn alert_cancelcommand_runs_after_trigger_clears() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -528,7 +528,7 @@ fn alert_command_timeout_does_not_stop_daemon_processing() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
@@ -617,7 +617,7 @@ fn alert_raisecommand_repeats_after_resend_period() {
         dir.path(),
     );
     assert!(
-        matches!(output.status.code(), Some(0 | 2 | 255)),
+        matches!(output.status.code(), Some(0)),
         "daemon launch failed: status={:?}; stderr={:?}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
