@@ -6,7 +6,7 @@ After a long pause I decided to restart working on **RPi-Monitor** with the assi
 
 Actually, I'm using free token provided by Mistral-Vibe, Codex, Gemini and Cursor and I run quite quickly out of tokens. So the development won't go as fast as it could.
 
-**You like this project?** **You can participate** by giving a tip on my [Ko-fi](https://ko-fi.com/rpi-monitor) as soon as enough money will be collected, I will subscribe to an AI plan giving me more token to use for the development of **RPi-Monitor**.
+**You like this project?** **You can participate** by giving a tip on my [Ko-fi](https://ko-fi.com/xavierberger) as soon as enough money will be collected, I will subscribe to an AI plan giving me more token to use for the development of **RPi-Monitor**.
 
 **RPi-Monitor** will remain free and I will not ask for funding for the time I spend doing the development.
 
