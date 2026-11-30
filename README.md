@@ -1,5 +1,8 @@
 # RPi-Monitor Revival
 
+![rpimonitord coverage](badges/rpimonitord.svg)
+![install.sh coverage](badges/install.sh.svg)
+
 After a long pause I decided to restart working on **RPi-Monitor** with the assistance of AI.
 
 **AI Assisted development** can be something very efficient and will allow me to deliver fast and reliables updates to the project.
@@ -15,7 +18,7 @@ Actually, I'm using free token provided by Mistral-Vibe, Codex, Gemini and Curso
 **What will come next?**
 
 - New installation process based on an install script - already published
-  - **Note**: *Unit tests are not yet in place so feel free to open an issue if you find a strange behavior.*
+  - Installer tests run automatically on supported Debian and Ubuntu versions; coverage badges are refreshed from Debian 12.
 - New documentation based on mdbook
 - New set of tests to validate **RPi-Monitor** bahavior and ensure quick release
 - Review of each remaining issue and PR
