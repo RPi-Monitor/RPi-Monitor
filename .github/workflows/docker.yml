@@ -50,8 +50,6 @@ permissions:
   packages: write
 
 env:
-  ARMV6_BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/rpi-os-armv6-base:trixie
-  IMAGE: ghcr.io/${{ github.repository_owner }}/rpi-monitor
   PLATFORMS: linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6
   # publish only from main/v* tags, or from an explicit workflow_dispatch with push=true
   DO_PUSH: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.push) }}
@@ -65,6 +63,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set image names (lowercase registry owner)
+        run: |
+          owner="$(echo '${{ github.repository_owner }}' | tr 'A-Z' 'a-z')"
+          echo "ARMV6_BASE_IMAGE=ghcr.io/${owner}/rpi-os-armv6-base:trixie" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${owner}/rpi-monitor" >> "$GITHUB_ENV"
 
       - name: Set up QEMU (for the armv6 sanity run)
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
@@ -88,6 +92,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set image names (lowercase registry owner)
+        run: |
+          owner="$(echo '${{ github.repository_owner }}' | tr 'A-Z' 'a-z')"
+          echo "ARMV6_BASE_IMAGE=ghcr.io/${owner}/rpi-os-armv6-base:trixie" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${owner}/rpi-monitor" >> "$GITHUB_ENV"
 
       - name: Set up QEMU (arm/v6, arm/v7, arm64 emulation)
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
