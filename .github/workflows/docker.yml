@@ -160,15 +160,16 @@ jobs:
       - name: Verify the multi-arch manifest (when pushed)
         if: ${{ env.DO_PUSH }}
         run: |
-          # list platforms of every pushed tag
-          for tag in $(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ' | grep -v 'pr-test'); do
-            echo "== imagetools inspect ${{ env.IMAGE }}:$tag =="
-            docker buildx imagetools inspect "${{ env.IMAGE }}:$tag" --raw | \
+          # steps.meta.outputs.tags is a newline-separated list of full image:tag refs
+          for ref in ${{ steps.meta.outputs.tags }}; do
+            case "$ref" in *pr-test*) continue;; esac
+            echo "== imagetools inspect $ref =="
+            docker buildx imagetools inspect "$ref" --raw | \
               jq -r '.manifests[].platform | "\(.os)/\(.architecture)\(if .variant then "/"+.variant else "" end)"' | sort -u
           done
           # the sha-* tag exists on every push: assert all four platforms are in the manifest list
-          SHA_TAG=$(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ' | grep -o 'sha-[a-f0-9]*' | head -1)
-          docker buildx imagetools inspect "${{ env.IMAGE }}:${SHA_TAG}" --raw | jq -e '
+          SHA_REF=$(echo "${{ steps.meta.outputs.tags }}" | grep ':sha-' | head -1)
+          docker buildx imagetools inspect "$SHA_REF" --raw | jq -e '
             ([.manifests[].platform.architecture] | sort) == ["amd64", "arm", "arm", "arm64"]
             and ([.manifests[].platform.variant // ""] | sort) == ["", "v6", "v7", "v8"]' >/dev/null \
             && echo "OK: unified manifest contains amd64, arm64, arm/v7, arm/v6"
