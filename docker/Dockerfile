@@ -70,7 +70,7 @@ RUN mkdir -p /etc/ssl/localcerts \
     # modernize the vhost for newer nginx (e.g. Raspberry Pi OS trixie's 1.26+):
     # "ssl on;" was removed (listen ... ssl already enables it), and newer
     # nginx.conf already sets server_tokens in the http block
-    && sed -i '/^ssl on;/d' /etc/nginx/sites-available/reverseproxy \
+    && sed -i '/^[[:space:]]*ssl on;/d' /etc/nginx/sites-available/reverseproxy \
     && if grep -q 'server_tokens' /etc/nginx/nginx.conf; then sed -i '/server_tokens/d' /etc/nginx/sites-available/reverseproxy; fi \
     && nginx -t
 # NOTE: no default credentials are baked in - docker/entrypoint.sh writes
