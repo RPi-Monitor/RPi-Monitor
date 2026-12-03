@@ -39,6 +39,11 @@ on:
       - '.github/workflows/docker.yml'
       - 'install.sh'
   workflow_dispatch:
+    inputs:
+      push:
+        description: 'Push the built images to ghcr.io (for validation runs on real hardware)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,6 +53,8 @@ env:
   ARMV6_BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/rpi-os-armv6-base:trixie
   IMAGE: ghcr.io/${{ github.repository_owner }}/rpi-monitor
   PLATFORMS: linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6
+  # publish only from main/v* tags, or from an explicit workflow_dispatch with push=true
+  DO_PUSH: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.push) }}
 
 jobs:
   armv6-base:
@@ -89,7 +96,7 @@ jobs:
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Login to GHCR
-        if: github.event_name != 'pull_request'
+        if: ${{ env.DO_PUSH }}
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
@@ -127,10 +134,10 @@ jobs:
           context: .
           file: docker/Dockerfile
           # On PRs, build only the runner's platform so the image can be loaded
-          # locally and smoke-tested; on push/tag, build the full platform list
+          # locally and smoke-tested; otherwise build the full platform list
           # into a single manifest list.
           platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || env.PLATFORMS }}
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ env.DO_PUSH }}
           load: ${{ github.event_name == 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -140,8 +147,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Verify the multi-arch manifest (push events only)
-        if: github.event_name != 'pull_request'
+      - name: Verify the multi-arch manifest (when pushed)
+        if: ${{ env.DO_PUSH }}
         run: |
           # list platforms of every pushed tag
           for tag in $(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ' | grep -v 'pr-test'); do
