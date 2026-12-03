@@ -65,11 +65,21 @@ echo "    rootfs partition: start=$START sectors=$SECTORS (offset=$OFFSET)"
 echo "==> Attaching it as a loop device and importing into Docker as $IMAGE_NAME ($PLATFORM)"
 LOOP="$(losetup -o "$OFFSET" --sizelimit "$SIZELIMIT" -f --show "$WORK/os.img")"
 mount "$LOOP" "$MNT"
-# slim the rootfs down a bit before import
-rm -rf "$MNT"/var/lib/apt/lists/* \
+# Slim the rootfs before import. Inside the RPi-Monitor container the host
+# provides the kernel, boot files, GPU userland (/opt/vc) and WiFi firmware,
+# and statistics are read through the /dockerhost mounts - so the image's own
+# /boot, /lib/modules and /lib/firmware are dead weight. This matters on
+# memory-constrained hosts: the Pi Zero W (512 MB) OOM-reboots when pulling a
+# multi-GB image.
+rm -rf "$MNT"/boot/* \
+       "$MNT"/lib/modules/* \
+       "$MNT"/lib/firmware/* \
+       "$MNT"/var/lib/apt/lists/* \
        "$MNT"/var/cache/apt/archives/*.deb \
        "$MNT"/usr/share/man/* \
-       "$MNT"/usr/share/doc/*
+       "$MNT"/usr/share/doc/* \
+       "$MNT"/usr/share/locale/* \
+       "$MNT"/usr/lib/locale/locale-archive
 tar -C "$MNT" --numeric-owner --xattrs -c . | docker import --platform "$PLATFORM" - "$IMAGE_NAME"
 umount "$MNT"
 losetup -d "$LOOP"
