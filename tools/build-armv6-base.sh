@@ -50,18 +50,21 @@ echo "$RPI_OS_IMAGE_SHA256  $WORK/os.img.xz" | sha256sum -c -
 echo "==> Decompressing"
 xz -d -k -T0 "$WORK/os.img.xz"
 
-echo "==> Attaching loop device and locating the ext4 rootfs partition"
-LOOP="$(losetup -Pf --show "$WORK/os.img")"
-PART="$(lsblk -no NAME,FSTYPE "$LOOP" | awk '$2 == "ext4" { print "/dev/" $1 }' | sort -u | head -n1)"
-if [ -z "$PART" ]; then
-    echo "ERROR: no ext4 partition found on $LOOP" >&2
-    lsblk -o NAME,FSTYPE,SIZE "$LOOP" >&2
+echo "==> Locating the rootfs partition (type 83 Linux) in the image"
+# machine-readable partition table; fields: "<dev> : start= N, size= M, type=83"
+read -r START SECTORS <<<"$(sfdisk -d "$WORK/os.img" | awk -F'start=|size=|type=' '/type=83/ { gsub(/[ ,]/, "", $2); gsub(/[ ,]/, "", $3); print $2, $3 }')"
+if [ -z "${START:-}" ] || [ -z "${SECTORS:-}" ]; then
+    echo "ERROR: no Linux (type 83) partition found in $WORK/os.img" >&2
+    sfdisk -d "$WORK/os.img" >&2 || true
     exit 1
 fi
-echo "    rootfs partition: $PART"
+OFFSET=$((START * 512))
+SIZELIMIT=$((SECTORS * 512))
+echo "    rootfs partition: start=$START sectors=$SECTORS (offset=$OFFSET)"
 
-echo "==> Mounting and importing into Docker as $IMAGE_NAME ($PLATFORM)"
-mount "$PART" "$MNT"
+echo "==> Attaching it as a loop device and importing into Docker as $IMAGE_NAME ($PLATFORM)"
+LOOP="$(losetup -o "$OFFSET" --sizelimit "$SIZELIMIT" -f --show "$WORK/os.img")"
+mount "$LOOP" "$MNT"
 # slim the rootfs down a bit before import
 rm -rf "$MNT"/var/lib/apt/lists/* \
        "$MNT"/var/cache/apt/archives/*.deb \
@@ -71,6 +74,7 @@ tar -C "$MNT" --numeric-owner --xattrs -c . | docker import --platform "$PLATFOR
 umount "$MNT"
 losetup -d "$LOOP"
 LOOP=""
+rm -f "$WORK/os.img"
 
 if [ "${SKIP_RUN_CHECK:-0}" != "1" ]; then
     echo "==> Sanity check (needs qemu-user-static/binfmt for armv6 on x86 hosts)"
