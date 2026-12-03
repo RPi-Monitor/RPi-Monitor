@@ -78,7 +78,8 @@ if [ "${SKIP_RUN_CHECK:-0}" != "1" ]; then
         echo "    arch: $(uname -m)"
         test -x /bin/sh  && test -x /bin/bash && echo "    /bin/sh and /bin/bash present"
         apt-get --version >/dev/null 2>&1 && echo "    apt works"
-        grep -q "^deb " /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null && echo "    apt sources configured"
+        # classic one-line format or deb822 (.sources)
+        grep -qE "^(deb |Types:)" /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null && echo "    apt sources configured"
     '
 fi
 

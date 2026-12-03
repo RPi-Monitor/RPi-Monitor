@@ -31,14 +31,13 @@ on:
       - 'install.sh'
   push:
     branches: [main]
+    tags: ['v*']
     paths:
       - 'docker/**'
       - 'tools/build-armv6-base.sh'
       - '.dockerignore'
       - '.github/workflows/docker.yml'
       - 'install.sh'
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -148,13 +147,13 @@ jobs:
           for tag in $(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ' | grep -v 'pr-test'); do
             echo "== imagetools inspect ${{ env.IMAGE }}:$tag =="
             docker buildx imagetools inspect "${{ env.IMAGE }}:$tag" --raw | \
-              jq -r '.manifests[] | select(.mediaType | test("manifest.list|image.index")) | .platform | "\(.os)/\(.architecture)\(if .variant then "/"+.variant else "" end)"' | sort -u
+              jq -r '.manifests[].platform | "\(.os)/\(.architecture)\(if .variant then "/"+.variant else "" end)"' | sort -u
           done
           # the sha-* tag exists on every push: assert all four platforms are in the manifest list
           SHA_TAG=$(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ' | grep -o 'sha-[a-f0-9]*' | head -1)
           docker buildx imagetools inspect "${{ env.IMAGE }}:${SHA_TAG}" --raw | jq -e '
-            ([.manifests[] | select(.mediaType | test("manifest.list|image.index")) | .platform | "\(.architecture)\(if .variant then "/"+.variant else "" end)"] | sort) ==
-            (["amd64", "arm/v6", "arm/v7", "arm64"] | sort)' >/dev/null \
+            ([.manifests[].platform.architecture] | sort) == ["amd64", "arm", "arm", "arm64"]
+            and ([.manifests[].platform.variant // ""] | sort) == ["", "v6", "v7", "v8"]' >/dev/null \
             && echo "OK: unified manifest contains amd64, arm64, arm/v7, arm/v6"
 
       - name: Smoke test (pull requests only)
