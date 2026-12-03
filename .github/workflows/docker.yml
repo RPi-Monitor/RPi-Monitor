@@ -171,8 +171,8 @@ jobs:
           # the manifest list (excluding buildx attestation entries: unknown/unknown)
           SHA_REF=$(echo "${{ steps.meta.outputs.tags }}" | grep ':sha-' | head -1)
           docker buildx imagetools inspect "$SHA_REF" --raw | jq -e '
-            ([.manifests[] | select(.platform.os != "unknown") | .platform.architecture] | sort) == ["amd64", "arm", "arm", "arm64"]
-            and ([.manifests[] | select(.platform.os != "unknown") | .platform.variant // ""] | sort) == ["", "v6", "v7", "v8"]' >/dev/null \
+            ([.manifests[] | select(.platform.os != "unknown") | .platform | "\(.architecture)/\(.variant // "")"] | sort) ==
+            ["amd64/", "arm/v6", "arm/v7", "arm64/"]' >/dev/null \
             && echo "OK: unified manifest contains amd64, arm64, arm/v7, arm/v6"
 
       - name: Smoke test (pull requests only)
