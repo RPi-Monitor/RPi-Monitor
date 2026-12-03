@@ -75,11 +75,21 @@ rm -rf "$MNT"/boot/* \
        "$MNT"/lib/modules/* \
        "$MNT"/lib/firmware/* \
        "$MNT"/var/lib/apt/lists/* \
-       "$MNT"/var/cache/apt/archives/*.deb \
+       "$MNT"/var/cache/apt/* \
        "$MNT"/usr/share/man/* \
        "$MNT"/usr/share/doc/* \
        "$MNT"/usr/share/locale/* \
-       "$MNT"/usr/lib/locale/locale-archive
+       "$MNT"/usr/share/i18n/* \
+       "$MNT"/usr/lib/locale/locale-archive \
+       "$MNT"/usr/src/* \
+       "$MNT"/usr/lib/gcc* \
+       "$MNT"/usr/libexec/gcc* \
+       "$MNT"/usr/lib/python3* \
+       "$MNT"/usr/share/python-babel-localedata \
+       "$MNT"/usr/lib/udev \
+       "$MNT"/usr/lib/raspi-firmware \
+       "$MNT"/etc/ssh/ssh_host_*
+rm -f "$MNT"/usr/bin/*gcc* "$MNT"/usr/bin/*g++* "$MNT"/usr/bin/*lto* "$MNT"/usr/bin/python3* 2>/dev/null || true
 tar -C "$MNT" --numeric-owner --xattrs -c . | docker import --platform "$PLATFORM" - "$IMAGE_NAME"
 umount "$MNT"
 losetup -d "$LOOP"
