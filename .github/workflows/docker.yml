@@ -161,7 +161,7 @@ jobs:
         if: ${{ env.DO_PUSH }}
         run: |
           # steps.meta.outputs.tags is a newline-separated list of full image:tag refs
-          for ref in ${{ steps.meta.outputs.tags }}; do
+          for ref in $(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' '); do
             case "$ref" in *pr-test*) continue;; esac
             echo "== imagetools inspect $ref =="
             docker buildx imagetools inspect "$ref" --raw | \
