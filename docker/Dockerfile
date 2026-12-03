@@ -66,7 +66,11 @@ RUN mkdir -p /etc/ssl/localcerts \
          -keyout /etc/ssl/localcerts/RPi-Experiences-key.pem \
     && chmod 600 /etc/ssl/localcerts/* \
     && rm -f /etc/nginx/sites-enabled/default \
-    && ln -s /etc/nginx/sites-available/reverseproxy /etc/nginx/sites-enabled/reverseproxy
+    && ln -s /etc/nginx/sites-available/reverseproxy /etc/nginx/sites-enabled/reverseproxy \
+    # newer nginx.conf (e.g. Raspberry Pi OS trixie) already sets server_tokens
+    # in the http block - drop it from the vhost to avoid a duplicate directive
+    && if grep -q 'server_tokens' /etc/nginx/nginx.conf; then sed -i '/server_tokens/d' /etc/nginx/sites-available/reverseproxy; fi \
+    && nginx -t
 # NOTE: no default credentials are baked in - docker/entrypoint.sh writes
 # /etc/nginx/.htpasswd at container start from RPI_MONITOR_USER /
 # RPI_MONITOR_PASSWORD (usually provided via a .env file, see
