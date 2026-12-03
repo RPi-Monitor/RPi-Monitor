@@ -89,7 +89,8 @@ rm -rf "$MNT"/boot/* \
        "$MNT"/usr/lib/udev \
        "$MNT"/usr/lib/raspi-firmware \
        "$MNT"/etc/ssh/ssh_host_*
-rm -f "$MNT"/usr/bin/*gcc* "$MNT"/usr/bin/*g++* "$MNT"/usr/bin/*lto* "$MNT"/usr/bin/python3* 2>/dev/null || true
+# keep /usr/bin/python3*: apt-listchanges (run by apt) is a python3 script
+rm -f "$MNT"/usr/bin/*gcc* "$MNT"/usr/bin/*g++* "$MNT"/usr/bin/*lto* 2>/dev/null || true
 tar -C "$MNT" --numeric-owner --xattrs -c . | docker import --platform "$PLATFORM" - "$IMAGE_NAME"
 umount "$MNT"
 losetup -d "$LOOP"
