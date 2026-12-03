@@ -165,13 +165,14 @@ jobs:
             case "$ref" in *pr-test*) continue;; esac
             echo "== imagetools inspect $ref =="
             docker buildx imagetools inspect "$ref" --raw | \
-              jq -r '.manifests[].platform | "\(.os)/\(.architecture)\(if .variant then "/"+.variant else "" end)"' | sort -u
+              jq -r '.manifests[] | select(.platform.os != "unknown") | .platform | "\(.os)/\(.architecture)\(if .variant then "/"+.variant else "" end)"' | sort -u
           done
-          # the sha-* tag exists on every push: assert all four platforms are in the manifest list
+          # the sha-* tag exists on every push: assert all four platforms are in
+          # the manifest list (excluding buildx attestation entries: unknown/unknown)
           SHA_REF=$(echo "${{ steps.meta.outputs.tags }}" | grep ':sha-' | head -1)
           docker buildx imagetools inspect "$SHA_REF" --raw | jq -e '
-            ([.manifests[].platform.architecture] | sort) == ["amd64", "arm", "arm", "arm64"]
-            and ([.manifests[].platform.variant // ""] | sort) == ["", "v6", "v7", "v8"]' >/dev/null \
+            ([.manifests[] | select(.platform.os != "unknown") | .platform.architecture] | sort) == ["amd64", "arm", "arm", "arm64"]
+            and ([.manifests[] | select(.platform.os != "unknown") | .platform.variant // ""] | sort) == ["", "v6", "v7", "v8"]' >/dev/null \
             && echo "OK: unified manifest contains amd64, arm64, arm/v7, arm/v6"
 
       - name: Smoke test (pull requests only)
