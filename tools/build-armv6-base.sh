@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+#
+# build-armv6-base.sh - build a minimal linux/arm/v6 base image from an
+# official Raspberry Pi OS Lite (32-bit) image.
+#
+# Raspberry Pi OS armhf is compiled for ARMv6 (ARM1176JZF-S, Pi Zero W), so
+# the extracted rootfs runs on every Raspberry Pi, unlike Debian armhf which
+# requires ARMv7+ and crashes with SIGILL on the Pi Zero. The imported image
+# has /bin/sh, /bin/bash and working apt repositories, and is tagged with
+# --platform linux/arm/v6 so buildx resolves it for linux/arm/v6 builds.
+#
+# Usage:
+#   sudo ./tools/build-armv6-base.sh [IMAGE_NAME]
+#
+# Environment (defaults pinned to the 2026-12-03 trixie lite release):
+#   RPI_OS_IMAGE_URL     URL of the .img.xz
+#   RPI_OS_IMAGE_SHA256  expected SHA256 of the .img.xz
+#   PLATFORM             OCI platform to tag the image with (linux/arm/v6)
+#   SKIP_RUN_CHECK=1     skip the docker run sanity check (no qemu binfmt)
+#
+# NOTE for CI: this imports into the host Docker daemon. When the multi-arch
+# build uses a docker-container buildx driver, it cannot see the host's local
+# images - push the base to a registry first (CI does this to ghcr.io) and
+# reference it via the BASE_ARMV6 build arg of docker/Dockerfile.
+#
+set -euo pipefail
+
+IMAGE_NAME="${1:-rpi-os-armv6-base:trixie}"
+PLATFORM="${PLATFORM:-linux/arm/v6}"
+RPI_OS_IMAGE_URL="${RPI_OS_IMAGE_URL:-https://downloads.raspberrypi.com/raspios_lite_armhf/images/raspios_lite_armhf-2026-12-03/2026-12-03-raspios-trixie-armhf-lite.img.xz}"
+RPI_OS_IMAGE_SHA256="${RPI_OS_IMAGE_SHA256:-8645c4911d5ca9d05f553187791c698b86f8044cea5105c96fea99c4a8f520cf}"
+
+WORK="$(mktemp -d)"
+LOOP=""
+MNT="$WORK/mnt"
+cleanup() {
+    if mountpoint -q "$MNT" 2>/dev/null; then umount "$MNT"; fi
+    [ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null || true
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+mkdir -p "$MNT"
+
+echo "==> Downloading $RPI_OS_IMAGE_URL"
+curl -fL --retry 3 -o "$WORK/os.img.xz" "$RPI_OS_IMAGE_URL"
+
+echo "==> Verifying SHA256"
+echo "$RPI_OS_IMAGE_SHA256  $WORK/os.img.xz" | sha256sum -c -
+
+echo "==> Decompressing"
+xz -d -k -T0 "$WORK/os.img.xz"
+
+echo "==> Attaching loop device and locating the ext4 rootfs partition"
+LOOP="$(losetup -Pf --show "$WORK/os.img")"
+PART="$(lsblk -no NAME,FSTYPE "$LOOP" | awk '$2 == "ext4" { print "/dev/" $1 }' | sort -u | head -n1)"
+if [ -z "$PART" ]; then
+    echo "ERROR: no ext4 partition found on $LOOP" >&2
+    lsblk -o NAME,FSTYPE,SIZE "$LOOP" >&2
+    exit 1
+fi
+echo "    rootfs partition: $PART"
+
+echo "==> Mounting and importing into Docker as $IMAGE_NAME ($PLATFORM)"
+mount "$PART" "$MNT"
+# slim the rootfs down a bit before import
+rm -rf "$MNT"/var/lib/apt/lists/* \
+       "$MNT"/var/cache/apt/archives/*.deb \
+       "$MNT"/usr/share/man/* \
+       "$MNT"/usr/share/doc/*
+tar -C "$MNT" --numeric-owner --xattrs -c . | docker import --platform "$PLATFORM" - "$IMAGE_NAME"
+umount "$MNT"
+losetup -d "$LOOP"
+LOOP=""
+
+if [ "${SKIP_RUN_CHECK:-0}" != "1" ]; then
+    echo "==> Sanity check (needs qemu-user-static/binfmt for armv6 on x86 hosts)"
+    docker run --rm --platform "$PLATFORM" "$IMAGE_NAME" /bin/bash -c '
+        echo "    arch: $(uname -m)"
+        test -x /bin/sh  && test -x /bin/bash && echo "    /bin/sh and /bin/bash present"
+        apt-get --version >/dev/null 2>&1 && echo "    apt works"
+        grep -q "^deb " /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null && echo "    apt sources configured"
+    '
+fi
+
+echo "==> Done: $IMAGE_NAME ($PLATFORM)"

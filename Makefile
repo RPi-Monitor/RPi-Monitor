@@ -68,3 +68,40 @@ test:
 test-coverage:
 	@./tests/run.sh --coverage
 
+################################################################################
+# Docker (multi-arch image in docker/Dockerfile)
+################################################################################
+# Image repository is derived from the origin remote's GitHub owner when
+# possible, e.g. ghcr.io/<owner>/rpi-monitor
+GITHUB_OWNER := $(shell git remote get-url origin 2>/dev/null | sed -n 's|.*github\.com[:/]\([^/]*\)/.*|\1|p' | tr 'A-Z' 'a-z')
+IMAGE        ?= ghcr.io/$(if $(GITHUB_OWNER),$(GITHUB_OWNER),rpi-monitor)/rpi-monitor
+ARMV6_BASE   ?= ghcr.io/$(if $(GITHUB_OWNER),$(GITHUB_OWNER),rpi-monitor)/rpi-os-armv6-base:trixie
+PLATFORMS    ?= linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6
+TAG          ?= latest
+
+.PHONY: docker-armv6-base docker-build docker-push docker-test
+docker-armv6-base:
+	sudo ./tools/build-armv6-base.sh $(ARMV6_BASE)
+
+docker-build:
+	docker buildx build -f docker/Dockerfile --platform $(PLATFORMS) \
+		--build-arg BASE_ARMV6=$(ARMV6_BASE) \
+		-t $(IMAGE):$(TAG) --load .
+
+docker-push:
+	docker buildx build -f docker/Dockerfile --platform $(PLATFORMS) \
+		--build-arg BASE_ARMV6=$(ARMV6_BASE) \
+		-t $(IMAGE):$(TAG) --push .
+	docker buildx imagetools inspect $(IMAGE):$(TAG)
+
+docker-test:
+	docker buildx build -f docker/Dockerfile --platform linux/amd64 -t rpi-monitor:dev --load .
+	docker run -d --name rpi-monitor-test -p 8443:443 \
+		-e RPI_MONITOR_USER=admin -e RPI_MONITOR_PASSWORD=test rpi-monitor:dev
+	@for i in $$(seq 1 30); do \
+		curl -kfsS -u admin:test https://localhost:8443/rpimonitor/ >/dev/null 2>&1 && \
+			echo "web UI up" && break; \
+		sleep 2; \
+	done
+	docker rm -f rpi-monitor-test
+

@@ -1,0 +1,39 @@
+# Example deployment of the RPi-Monitor container on a Raspberry Pi host.
+#
+# The mounts below are REQUIRED on a real Pi: RPi-Monitor reports *host* data,
+# so the host's /proc, /sys, /etc and /usr/lib are exposed read-only under
+# /dockerhost (the image's statistic templates are patched at build time to
+# read from there), and the VideoCore userland (/opt/vc) plus /boot are needed
+# for GPU/boot statistics. /dev/vchiq (and /dev/vcsm on Raspberry Pi 3 with
+# kernel < 5.9) gives access to the GPU.
+#
+# The web UI is served by nginx over HTTPS on container port 443, behind basic
+# auth (credentials come from the .env file - copy .env.example to .env and
+# fill it in; .env is gitignored), at https://<host>:8443/rpimonitor/
+services:
+  rpi-monitor:
+    image: ghcr.io/rpi-monitor/rpi-monitor:latest
+    restart: always
+    ports:
+      - "8443:443"
+      # - "8080:80"  # optional: HTTP -> HTTPS redirect
+    env_file:
+      - .env
+    environment:
+      - TZ=Europe/Paris
+    volumes:
+      - /opt/vc:/opt/vc:ro
+      - /boot:/boot:ro
+      - /sys:/dockerhost/sys:ro
+      - /etc:/dockerhost/etc:ro
+      - /proc:/dockerhost/proc:ro
+      - /usr/lib:/dockerhost/usr/lib:ro
+      # persistent RRD databases and statistics across container recreation
+      - rpimonitor-data:/var/lib/rpimonitor
+    devices:
+      - /dev/vchiq:/dev/vchiq
+      # Raspberry Pi 3 with kernel < 5.9 only:
+      # - /dev/vcsm:/dev/vcsm
+
+volumes:
+  rpimonitor-data:

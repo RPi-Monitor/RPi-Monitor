@@ -1,0 +1,178 @@
+name: Docker image
+
+# Builds the unified multi-arch RPi-Monitor image defined in docker/Dockerfile
+# (linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6 - one manifest list).
+#
+# Two jobs:
+#   armv6-base: builds the linux/arm/v6 base image from an official Raspberry
+#               Pi OS Lite armhf image (tools/build-armv6-base.sh) and pushes
+#               it to ghcr.io/<owner>/rpi-os-armv6-base. A docker-container
+#               buildx driver cannot see the host daemon's local images, so
+#               the base must live in a registry before the multi-arch build.
+#   docker:     builds all platforms with QEMU and pushes to
+#               ghcr.io/<owner>/rpi-monitor, then verifies the manifest with
+#               docker buildx imagetools inspect.
+#
+# - pull requests: build the host platform only, load it locally and smoke-test
+#   the image, never push anything (the armv6 base is not needed for that)
+# - push to main touching the Docker files: build + push :latest and :sha-<sha>
+# - tags v*: build + push version tags (v2.13.2, 2.13.2, 2.13, 2) + :latest
+#
+# Images are published to ghcr.io with the built-in GITHUB_TOKEN, so no extra
+# secrets are needed in this repository.
+
+on:
+  pull_request:
+    paths:
+      - 'docker/**'
+      - 'tools/build-armv6-base.sh'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+      - 'install.sh'
+  push:
+    branches: [main]
+    paths:
+      - 'docker/**'
+      - 'tools/build-armv6-base.sh'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+      - 'install.sh'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  ARMV6_BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/rpi-os-armv6-base:trixie
+  IMAGE: ghcr.io/${{ github.repository_owner }}/rpi-monitor
+  PLATFORMS: linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6
+
+jobs:
+  armv6-base:
+    # Not on PRs: the GITHUB_TOKEN is read-only there, and the PR smoke build
+    # only needs linux/amd64.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up QEMU (for the armv6 sanity run)
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Build the linux/arm/v6 base image (Raspberry Pi OS armhf)
+        run: sudo ./tools/build-armv6-base.sh "${{ env.ARMV6_BASE_IMAGE }}"
+
+      - name: Login to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the armv6 base image
+        run: docker push "${{ env.ARMV6_BASE_IMAGE }}"
+
+  docker:
+    needs: armv6-base
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up QEMU (arm/v6, arm/v7, arm64 emulation)
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Login to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=pr-test,enable=${{ github.event_name == 'pull_request' }}
+
+      - name: Determine RPi-Monitor version to package
+        id: version
+        run: |
+          # On v* tags, package exactly that release; otherwise leave empty so
+          # the installer picks the latest stable release.
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "rpimonitor_version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "rpimonitor_version=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push the unified multi-arch image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          # On PRs, build only the runner's platform so the image can be loaded
+          # locally and smoke-tested; on push/tag, build the full platform list
+          # into a single manifest list.
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || env.PLATFORMS }}
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BASE_ARMV6=${{ env.ARMV6_BASE_IMAGE }}
+            RPIMONITOR_VERSION=${{ steps.version.outputs.rpimonitor_version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify the multi-arch manifest (push events only)
+        if: github.event_name != 'pull_request'
+        run: |
+          # list platforms of every pushed tag
+          for tag in $(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ' | grep -v 'pr-test'); do
+            echo "== imagetools inspect ${{ env.IMAGE }}:$tag =="
+            docker buildx imagetools inspect "${{ env.IMAGE }}:$tag" --raw | \
+              jq -r '.manifests[] | select(.mediaType | test("manifest.list|image.index")) | .platform | "\(.os)/\(.architecture)\(if .variant then "/"+.variant else "" end)"' | sort -u
+          done
+          # the sha-* tag exists on every push: assert all four platforms are in the manifest list
+          SHA_TAG=$(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ' | grep -o 'sha-[a-f0-9]*' | head -1)
+          docker buildx imagetools inspect "${{ env.IMAGE }}:${SHA_TAG}" --raw | jq -e '
+            ([.manifests[] | select(.mediaType | test("manifest.list|image.index")) | .platform | "\(.architecture)\(if .variant then "/"+.variant else "" end)"] | sort) ==
+            (["amd64", "arm/v6", "arm/v7", "arm64"] | sort)' >/dev/null \
+            && echo "OK: unified manifest contains amd64, arm64, arm/v7, arm/v6"
+
+      - name: Smoke test (pull requests only)
+        if: github.event_name == 'pull_request'
+        run: |
+          # Run the image without the Pi-specific mounts (absent on a CI
+          # runner) and check the HTTPS web UI answers behind basic auth.
+          docker run -d --name rpi-monitor -p 8443:443 \
+            -e RPI_MONITOR_USER=admin -e RPI_MONITOR_PASSWORD=smoke-test \
+            ${{ env.IMAGE }}:pr-test
+          for i in $(seq 1 30); do
+            if curl -kfsS -u admin:smoke-test https://localhost:8443/rpimonitor/ >/dev/null 2>&1; then
+              echo "RPi-Monitor web UI is up (https://localhost:8443/rpimonitor/)"
+              docker logs rpi-monitor | tail -5
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs rpi-monitor || true
+          echo "RPi-Monitor web UI did not come up" >&2
+          exit 1
