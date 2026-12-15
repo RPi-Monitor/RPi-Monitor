@@ -15,70 +15,42 @@ Ces règles guident directement le développement :
 
 | # | Principe | Application concrète |
 | --- | --- | --- |
-| P1 | **Le Core ne fait que l'orchestration et la collecte** | Config, ordonnancement, collecte, expressions, registre d'état, hôte de plugins. Aucune logique RRD, alerte, web ou SNMP dans le Core. |
+| P1 | **Le Core ne fait que l'orchestration et la collecte** | Config, ordonnancement, collecte, expressions, registre d'état en mémoire, hôte de plugins. Aucune logique RRD, alerte, web, SNMP ou socket NDJSON dans le Core. |
 | P2 | **Une seule collecte, un seul lot par cycle** | Les sources indépendantes tournent en parallèle avec timeout, puis les résultats sont remis dans l'ordre de la configuration et publiés une fois par cycle sous `DataCollected(Arc<CycleBatch>)`. |
-| P3 | **Les événements ne sont pas l'état** | Le bus notifie (`DataCollected`, `AlertRaised`). Les données courantes se lisent dans le registre du Core ; l'historique se demande par `query_history`. |
-| P4 | **Les plugins ne s'appellent jamais entre eux** | Le Core publie les événements d'un plugin et route les requêtes transverses vers le plugin concerné. |
+| P3 | **Les événements ne sont pas l'état** | Le bus notifie (`DataCollected`, `AlertRaised`). Les données courantes se lisent dans le dernier snapshot/registre en lecture seule ; l'historique se demande directement à `rrd.so` par requête bus (`oneshot`). |
+| P4 | **Communication par le bus, jamais par appel direct** | Une requête typée + réponse `oneshot` circule sur le bus directement entre plugins (ex. `web.so` → `status.so`/`rrd.so`), **sans passer par le Core**. Le Core ne route pas les requêtes métier et reste seul à écrire le registre. |
 | P5 | **Plugins natifs chargés au démarrage** | Bibliothèques `.so` découvertes dans un répertoire protégé, ABI C versionnée, chargées et initialisées au démarrage. Pas de rechargement à chaud : toute modification de plugin ou de config passe par un redémarrage. |
-| P6 | **Un seul runtime, un seul processus pour les plugins** | Runtime Tokio `current_thread` possédé par le Core, une tâche Core par plugin. Callbacks courts et non bloquants ; le travail bloquant est exécuté par le Core. Pas de runtime ni de thread par plugin. |
-| P7 | **Frontières process uniquement quand elles sont justifiées** | Le serveur HTTP tourne sous l'UID/GID configuré ; l'agent SNMP reste le shim `pass_persist` lancé par `snmpd`. Les deux parlent au Core en NDJSON sur socket Unix. |
+| P6 | **Un seul runtime, un seul processus pour les plugins** | Runtime Tokio `current_thread` possédé par le Core, une tâche Core par plugin. Exception cadrée : `web.so` possède son thread HTTP dédié (`:8888`) et `snmp.so` son thread serveur socket Unix NDJSON, tous deux arrêtés au shutdown. Pas de runtime Tokio dans un plugin ; callbacks courts et non bloquants, travail bloquant exécuté par le Core. |
+| P7 | **Frontières process uniquement quand elles sont justifiées** | `web.so` et `snmp.so` sont in-process et parlent aux autres plugins par le bus/Host API. Seul le shim `pass_persist` `rpimonitord-snmp` est externe (lancé par `snmpd`) : il est client du socket Unix NDJSON servi par `snmp.so`. |
 | P8 | **Une seule configuration** | Les fichiers `*.conf` existants, sans migration. Chaque plugin possède son namespace (`web.*`, etc.) ; les clés par métrique (`rrd`, `min`, `max`) sont transmises comme attributs opaques. |
 | P9 | **Pertes et redémarrages maîtrisés** | Canal borné : un retard RRD écrit `U` pour les intervalles manqués sans rattrapage. Les alertes ne publient que sur changement d'état. Un plugin qui démarre lit le registre courant. |
 | P10 | **Compatibilité observable** | Le contrat est la suite noir boîte `tests/rust-e2e` et un corpus d'or Perl. Les expressions `postprocess` non supportées échouent bruyamment au chargement. |
 | P11 | **Plugins de confiance uniquement** | Répertoire root non inscriptible par les autres, ABI majeure vérifiée, échec de chargement journalisé (plugin ignoré sauf s'il est requis). Un crash de plugin fait tomber le processus : coût accepté. |
+| P12 | **Chemin critique de collecte isolé** | La tâche de collecte ne fait que collecter → mettre à jour le snapshot → publier. Aucune I/O HTTP/RRD, sérialisation JSON ni attente de plugin dedans. La publication est non bloquante ; callbacks et serveurs tournent dans leurs tâches/threads séparés. |
 
 ## 3. Vue d'ensemble
 
-```text
-  /etc/rpimonitor/*.conf
-            │ lus au démarrage
-            ▼
-┌──────────────────────────── PROCESSUS rpimonitord (root) ─────────────────────────────┐
-│                                                                                       │
-│  CORE                                                                                 │
-│  ┌────────────┬────────────┬───────────────┬──────────────┬──────────────────────┐    │
-│  │ Config     │ Scheduler  │ Collector     │ Expressions  │ Registre d'état      │    │
-│  │ *.conf     │ delay, LCM │ parallèle +   │ regex +      │ métriques courantes  │    │
-│  │ ordre/index│ ticks      │ timeout       │ postprocess  │ dernier statut       │    │
-│  └────────────┴────────────┴───────────────┴──────────────┴──────────────────────┘    │
-│          │ publie un DataCollected par cycle                    ▲ Host API           │
-│          ▼                                                      │ (registre, requêtes)│
-│  ┌────────────────────────────── BUS TOKIO ─────────────────────┴──────────────────┐  │
-│  │ broadcast : DataCollected, AlertRaised, ...                                     │  │
-│  │ requêtes/réponses : query_history, lecture registre                             │  │
-│  └───────┬──────────────────┬──────────────────┬──────────────────┬───────────────┘  │
-│          ▼                  ▼                  ▼                  ▼                  │
-│   ┌────────────┐    ┌────────────┐    ┌──────────────┐    ┌────────────────┐          │
-│   │ rrd.so     │    │ alerts.so  │    │ status.so    │    │ web.so         │          │
-│   │ stockage   │    │ règles     │    │ JSON / menu  │    │ snmp.so        │          │
-│   │ historique │    │ alertes    │    │              │    │ endpoints/OID  │          │
-│   └────────────┘    └────────────┘    └──────────────┘    └────────────────┘          │
-│   Plugins natifs chargés dynamiquement au démarrage du daemon                         │
-│                                                                                       │
-│  ┌──────────────────── Ponts socket Unix (NDJSON) ────────────────────────────────┐   │
-└──┴─────────────────────────┬────────────────────────────────────────┬──────────────┬──┘
-                             ▲                                        ▲
-                   requêtes HTTP (JSON, RRD, fichiers)      PING / GET / NEXT (OID)
-                             │                                        │
-                  ┌──────────┴──────────┐                  ┌──────────┴─────────────┐
-                  │ rpimonitord-web     │                  │ rpimonitord-snmp       │
-                  │ UID/GID configuré   │                  │ lancé par snmpd        │
-                  │ serveur HTTP        │                  │ pass_persist stdin/out │
-                  └─────────────────────┘                  └────────────────────────┘
-```
+![Architecture cible](images/architecture.svg)
 
 ### Rôles des composants
 
 | Composant | Responsabilités |
 | --- | --- |
-| `Core` | Parse la config, ordonnance et collecte, tient le registre, charge les plugins, expose l'API hôte, gère signaux/PID/respawn. |
-| `Bus Tokio` | Diffuse les événements en lots et transporte les requêtes/réponses typées. |
-| `rrd.so` | Crée et met à jour les fichiers RRD via `rrrdb` ; répond à `query_history`. |
+| `Core` | Parse la config, ordonnance et collecte, tient le registre/snapshot d'état (source de vérité, lecture seule exposée), charge les plugins, fournit le bus et l'API hôte (thread-safe), gère signaux/PID/respawn. Il ne traite jamais les requêtes HTTP/SNMP. |
+| `Bus Tokio` | Diffuse les événements en lots et transporte les requêtes/réponses typées entre plugins. |
+| `rrd.so` | Crée et met à jour les fichiers RRD via `rrrdb` ; sert l'historique via des requêtes bus directes. |
 | `alerts.so` | Évalue les règles, tient la machine à états, émet `AlertRaised`. |
-| `status.so` | Construit les documents JSON (`static`, `dynamic`, `all`, `menu`, ...). |
-| `web.so` / `snmp.so` | Logique des endpoints HTTP et de l'arbre OID/MIB. |
-| `rpimonitord-web` | Processus HTTP séparé sous l'UID/GID configuré ; sert les fichiers statiques et relaie les requêtes au Core. |
-| `rpimonitord-snmp` | Shim `pass_persist` lancé par `snmpd` ; relaie les opérations SNMP au Core. |
+| `status.so` | Rendu JSON en lecture seule : lit le snapshot/registre via Host API et construit `static`, `dynamic`, `all`, `menu`, ... ; répond aux requêtes JSON du bus et écrit les fichiers en `--noserver`. |
+| `web.so` | Serveur HTTP de l'application : thread dédié dans le processus principal, écoute sur le port 8888, sert fichiers statiques et endpoints JSON/RRD ; parle au bus/Host API. |
+| `snmp.so` | Plugin in-process : logique MIB/arbre OID + serveur socket Unix NDJSON dans un thread dédié ; lit le snapshot via Host API et interroge `rrd.so` par le bus si besoin. |
+| `rpimonitord-snmp` | Shim `pass_persist` lancé par `snmpd` ; client NDJSON du socket Unix de `snmp.so` (seule frontière process). |
+
+Le **registre d'état** du Core et **`status.so`** ne sont pas des doublons : le
+registre est l'unique état courant en mémoire (valeurs, statut, horodatage),
+utilisé par la collecte, les alertes, RRD et l'API hôte ; `status.so` ne fait
+que mettre en forme ces données en documents JSON compatibles et écrire les
+fichiers en `--noserver`. Sans `status.so`, la collecte, RRD et les alertes
+continuent de fonctionner ; seul l'export JSON est indisponible.
 
 ## 4. Flux de fonctionnement
 
@@ -88,7 +60,7 @@ Ces règles guident directement le développement :
 1. Parse CLI et configuration (+ includes, défauts, UID/GID)
 2. Scanne le répertoire protégé des plugins, vérifie l'ABI
 3. Initialise les plugins configurés : init(config), tâche Core, abonnement bus
-4. Démarre les ponts (socket web, socket SNMP)
+4. Démarre les serveurs des plugins : web.so (thread HTTP :8888), snmp.so (thread socket Unix NDJSON)
 5. Démarre la boucle de collecte et le scheduler
 ```
 
@@ -110,26 +82,28 @@ tick
 
 ```text
 navigateur
-  → rpimonitord-web (UID/GID configuré)
-      ├─ fichier statique → réponse directe
-      └─ JSON / RRD → NDJSON socket Unix → Core
-           ├─ /dynamic.json → registre / status.so
-           └─ /stat/cpu.rrd → query_history → rrd.so → chemin du fichier
+  → HTTP :8888 → web.so (thread dédié, dans rpimonitord)
+      ├─ fichier statique / RRD → lecture directe du datastore (empty.rrd fallback)
+      ├─ /dynamic.json → requête bus directe → status.so (snapshot via Host API)
+      └─ /stat/cpu.rrd → fichier RRD du datastore, sans passer par le Core
+      ← réponse → web.so → navigateur
+   Le Core n'est jamais dans le chemin d'une requête HTTP.
 ```
 
 ### Requête SNMP
 
 ```text
-snmpd → rpimonitord-snmp (pass_persist)
-  → NDJSON socket Unix → Core → snmp.so / registre
-  → réponse PING / GET / NEXT
+snmpd → rpimonitord-snmp (shim externe pass_persist)
+  → NDJSON socket Unix → snmp.so (thread serveur dans rpimonitord)
+  → Host API (snapshot) + bus direct (rrd.so) + logique MIB/OID
+  → réponse NDJSON → PING / GET / NEXT
 ```
 
 ### Arrêt
 
 ```text
-signal → arrêt de la collecte → arrêt des tâches plugins (timeout)
-       → shutdown des plugins → fermeture des ponts → libération des .so
+signal → arrêt de la collecte → arrêt des threads serveurs web.so et snmp.so
+       → arrêt des tâches plugins (timeout) → shutdown des plugins → libération des .so
 ```
 
 ## 5. Contrat des plugins
@@ -152,20 +126,26 @@ est déclaré requis.
   `on_event`, `on_request`, `shutdown`.
 - Callbacks courts et séquentiels sur la tâche du plugin ; travail bloquant et
   commandes système exécutés par le Core.
+- `web.so` et `snmp.so` possèdent un thread dédié pour leur serveur (HTTP ou
+  socket Unix) : ils appellent la Host API thread-safe, ne créent pas de
+  runtime Tokio et joignent leur thread au shutdown.
 
 ### API hôte
 
-Le Core fournit uniquement : logs, lecture du registre courant, publication
-d'événements, `query_history` et demande de travaux asynchrones. Les mutations
-d'état passent par le Core, seul propriétaire du registre.
+Le Core fournit uniquement : logs, lecture en lecture seule du dernier
+snapshot/registre, publication d'événements, accès aux canaux du bus pour les
+requêtes/réponses entre plugins, et demande de travaux asynchrones (commandes
+d'alerte, etc.). Les appels sont thread-safe pour les threads serveurs de
+`web.so` et `snmp.so`. Le Core ne relaie aucune requête métier ; les mutations
+d'état passent par lui, seul propriétaire du registre.
 
 ## 6. Compatibilité et contraintes connues
 
 À préserver : syntaxe et ordre des clés de configuration, CLI et codes de sortie,
 aide, `-s` au format `Data::Dumper`, endpoints HTTP/JSON (ordre des clés avec
 `serde_json` et `preserve_order`), schéma RRD (5 RRA, `GAUGE`, `COUNTER`,
-`DERIVE`, heartbeat 600, `U`), alertes, MIB/OIDs, `pass_persist`, signaux, PID
-file et séparation UID/GID du serveur web.
+`DERIVE`, heartbeat 600, `U`), alertes, MIB/OIDs, `pass_persist`, signaux et
+PID file.
 
 Points à traiter pendant le développement :
 
@@ -176,6 +156,12 @@ Points à traiter pendant le développement :
   fichier et ligne pour le reste.
 - Vérifier musl/anciennes glibc avant de figer l'ABI ; trancher la politique de
   licence des plugins tiers (processus GPLv3).
+- `web.so` tournant dans le processus principal, il hérite des privilèges du
+  daemon : la baisse UID/GID du serveur HTTP de la version Perl n'est plus
+  isolée. Si cette isolation reste obligatoire, il faut au contraire un
+  processus HTTP séparé relié par un pont socket.
+- `snmp.so` crée et nettoie le socket Unix dans un répertoire protégé, supprime
+  un socket résiduel au démarrage et restreint les permissions au seul shim.
 
 ## 7. Organisation du code
 
@@ -185,16 +171,16 @@ rpimonitord/
 ├── crates/
 │   ├── plugin-api/           ABI C, types partagés, Host API
 │   ├── core/                 config, collecte, expressions, état, bus, hôte
-│   ├── bridge/               socket Unix ↔ messages Core (NDJSON)
+│   ├── snmp-protocol/        types NDJSON partagés snmp.so ↔ shim
 │   └── plugins/
 │       ├── rrd/              pilote rrrdb
 │       ├── alerts/           machine à états
 │       ├── status/           documents JSON
-│       ├── web/              logique HTTP
-│       └── snmp/             MIB et arbre OID
+│       ├── web/              serveur HTTP (thread, port 8888)
+│       └── snmp/             MIB/OID + serveur socket Unix NDJSON (thread)
 ├── bin/
 │   ├── rpimonitord.rs        daemon, CLI, signaux, respawn
-│   └── rpimonitord-snmp.rs   shim pass_persist
+│   └── rpimonitord-snmp.rs   shim pass_persist (client NDJSON)
 └── rrrdb/                    dépendance locale
 ```
 
@@ -204,7 +190,7 @@ rpimonitord/
 2. Core : collecte parallèle, expressions, registre, scheduler (LCM), bus.
 3. Hôte de plugins : ABI C, chargement au démarrage, shutdown, tests de chargement.
 4. Plugins `status`/JSON et `rrd` (avec `rrrdb` et `COUNTER`).
-5. Ponts web et SNMP (Unix NDJSON) + shim `pass_persist`.
+5. Serveur socket Unix NDJSON dans `snmp.so` + shim `pass_persist`.
 6. Plugin `alerts`.
 7. Orchestrateur : daemonize, PID file, signaux, respawn, UID/GID.
 8. Mode interactif `-i` en dernier.

@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1080" viewBox="0 0 1500 1080" role="img" aria-labelledby="title desc">
+  <title id="title">Architecture cible de RPi-Monitor en Rust</title>
+  <desc id="desc">Monolithe modulaire : le Core orchestre et collecte, les plugins natifs .so sont chargés au démarrage, et les processus web et SNMP communiquent via des ponts socket Unix en NDJSON.</desc>
+
+  <defs>
+    <style>
+      .sans { font-family: Inter, "Segoe UI", system-ui, -apple-system, "DejaVu Sans", Arial, sans-serif; }
+      .mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace; }
+      .title { font-size: 28px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-size: 14px; fill: #64748B; }
+      .section { font-size: 12px; font-weight: 700; letter-spacing: .8px; }
+      .chip-title { font-size: 13.5px; font-weight: 700; fill: #1E40AF; }
+      .chip-detail { font-size: 11.5px; fill: #475569; }
+      .plugin-title { font-size: 13.5px; font-weight: 700; fill: #065F46; }
+      .plugin-role { font-size: 11.5px; font-weight: 700; fill: #047857; }
+      .plugin-detail { font-size: 11px; fill: #475569; }
+      .box-title { font-size: 13.5px; font-weight: 700; fill: #1E293B; }
+      .box-subtitle { font-size: 11.5px; fill: #475569; }
+      .arrow-label { font-size: 11px; fill: #475569; }
+      .legend { font-size: 11.5px; fill: #475569; }
+    </style>
+
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.08"/>
+    </filter>
+    <filter id="card-shadow" x="-5%" y="-8%" width="110%" height="120%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#D97706"/>
+    </marker>
+  </defs>
+
+  <rect width="1500" height="1080" fill="#F8FAFC"/>
+
+  <!-- Header -->
+  <text x="50" y="48" class="sans title">RPi-Monitor — architecture cible (Rust)</text>
+  <text x="50" y="76" class="sans subtitle">Monolithe modulaire · Core minimal · plugins natifs .so chargés au démarrage</text>
+
+  <!-- External configuration -->
+  <g filter="url(#shadow)">
+    <rect x="70" y="104" width="360" height="54" rx="10" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5"/>
+  </g>
+  <text x="250" y="126" text-anchor="middle" class="sans box-title" style="font-size:13px">Configuration existante</text>
+  <text x="250" y="145" text-anchor="middle" class="sans box-subtitle">/etc/rpimonitor/*.conf — lus au démarrage</text>
+
+  <!-- Main process -->
+  <g filter="url(#shadow)">
+    <rect x="50" y="180" width="1400" height="605" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  </g>
+  <text x="1416" y="207" text-anchor="end" class="sans section" fill="#64748B">PROCESSUS rpimonitord — root</text>
+
+  <line x1="250" y1="158" x2="250" y2="232" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <text x="262" y="207" class="sans arrow-label">chargée avant les plugins</text>
+
+  <!-- Core -->
+  <rect x="90" y="235" width="1320" height="170" rx="14" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
+  <text x="110" y="259" class="sans section" fill="#1D4ED8">CORE — ORCHESTRATION &amp; COLLECTE</text>
+
+  <!-- Core cards -->
+  <g filter="url(#card-shadow)">
+    <rect x="112" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="370" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="628" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="886" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="1144" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+  </g>
+
+  <text x="233" y="305" text-anchor="middle" class="sans chip-title">Config</text>
+  <text x="233" y="334" text-anchor="middle" class="sans chip-detail">fichiers *.conf, includes</text>
+  <text x="233" y="354" text-anchor="middle" class="sans chip-detail">ordre des clés · index 1-based</text>
+
+  <text x="491" y="305" text-anchor="middle" class="sans chip-title">Scheduler</text>
+  <text x="491" y="334" text-anchor="middle" class="sans chip-detail">delay, maxinterval</text>
+  <text x="491" y="354" text-anchor="middle" class="sans chip-detail">LCM des intervalles</text>
+
+  <text x="749" y="305" text-anchor="middle" class="sans chip-title">Collector</text>
+  <text x="749" y="334" text-anchor="middle" class="sans chip-detail">sources en parallèle</text>
+  <text x="749" y="354" text-anchor="middle" class="sans chip-detail">timeout par source</text>
+
+  <text x="1007" y="305" text-anchor="middle" class="sans chip-title">Expressions</text>
+  <text x="1007" y="334" text-anchor="middle" class="sans chip-detail">regex + postprocess</text>
+  <text x="1007" y="354" text-anchor="middle" class="sans chip-detail">échec bruyant si non supporté</text>
+
+  <text x="1265" y="305" text-anchor="middle" class="sans chip-title">Registre d'état</text>
+  <text x="1265" y="334" text-anchor="middle" class="sans chip-detail">source de vérité mémoire</text>
+  <text x="1265" y="354" text-anchor="middle" class="sans chip-detail">valeurs + statut courants</text>
+
+  <!-- Core <-> Bus -->
+  <line x1="720" y1="407" x2="720" y2="443" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
+  <text x="734" y="428" class="sans arrow-label">DataCollected ↓ · Host API lecture snapshot ↑</text>
+
+  <!-- Bus -->
+  <rect x="90" y="445" width="1320" height="68" rx="12" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
+  <text x="112" y="471" class="sans section" fill="#5B21B6">BUS TOKIO</text>
+  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleBatch&gt;), AlertRaised · requêtes/réponses directes entre plugins</text>
+
+  <!-- Bus <-> Plugins -->
+  <text x="112" y="536" class="sans section" fill="#047857">PLUGINS NATIFS .so — CHARGÉS DYNAMIQUEMENT AU DÉMARRAGE</text>
+  <line x1="720" y1="515" x2="720" y2="548" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
+  <text x="734" y="536" class="sans arrow-label">diffusion ↓ · émissions / requêtes ↑</text>
+
+  <!-- Plugin cards -->
+  <g filter="url(#card-shadow)">
+    <rect x="112" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
+    <rect x="370" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
+    <rect x="628" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
+    <rect x="886" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
+    <rect x="1144" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
+  </g>
+
+  <text x="233" y="578" text-anchor="middle" class="mono plugin-title">web.so</text>
+  <text x="233" y="600" text-anchor="middle" class="sans plugin-role">Serveur HTTP (thread)</text>
+  <text x="233" y="626" text-anchor="middle" class="sans plugin-detail">écoute :8888 · endpoints</text>
+  <text x="233" y="645" text-anchor="middle" class="sans plugin-detail">JSON via bus · RRD disque</text>
+
+  <text x="491" y="578" text-anchor="middle" class="mono plugin-title">rrd.so</text>
+  <text x="491" y="600" text-anchor="middle" class="sans plugin-role">Stockage historique</text>
+  <text x="491" y="626" text-anchor="middle" class="sans plugin-detail">rrrdb · schéma RRD</text>
+  <text x="491" y="645" text-anchor="middle" class="sans plugin-detail">historique via le bus</text>
+
+  <text x="749" y="578" text-anchor="middle" class="mono plugin-title">alerts.so</text>
+  <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Règles &amp; alertes</text>
+  <text x="749" y="626" text-anchor="middle" class="sans plugin-detail">machine à états</text>
+  <text x="749" y="645" text-anchor="middle" class="sans plugin-detail">émet AlertRaised</text>
+
+  <text x="1007" y="578" text-anchor="middle" class="mono plugin-title">snmp.so</text>
+  <text x="1007" y="600" text-anchor="middle" class="sans plugin-role">MIB/OID + socket NDJSON</text>
+  <text x="1007" y="626" text-anchor="middle" class="sans plugin-detail">thread socket Unix dédié</text>
+  <text x="1007" y="645" text-anchor="middle" class="sans plugin-detail">MIB/OID via Host API</text>
+
+  <text x="1265" y="578" text-anchor="middle" class="mono plugin-title">status.so</text>
+  <text x="1265" y="600" text-anchor="middle" class="sans plugin-role">Export JSON (lecture seule)</text>
+  <text x="1265" y="626" text-anchor="middle" class="sans plugin-detail">static, dynamic, all, menu</text>
+  <text x="1265" y="645" text-anchor="middle" class="sans plugin-detail">lit le snapshot via Host API</text>
+
+  <!-- Browser direct to web.so -->
+  <g filter="url(#shadow)">
+    <rect x="83" y="820" width="300" height="86" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+  </g>
+  <text x="233" y="848" text-anchor="middle" class="sans box-title">Navigateur HTTP</text>
+  <text x="233" y="868" text-anchor="middle" class="sans box-subtitle">HTTP :8888 → web.so</text>
+  <text x="233" y="889" text-anchor="middle" class="sans box-subtitle">thread dédié, dans rpimonitord</text>
+  <line x1="233" y1="818" x2="233" y2="660" stroke="#475569" stroke-width="1.8" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="245" y="805" class="sans arrow-label">HTTP :8888</text>
+
+  <!-- External SNMP process -->
+  <g filter="url(#shadow)">
+    <rect x="800" y="820" width="410" height="86" rx="12" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5"/>
+  </g>
+  <text x="1005" y="848" text-anchor="middle" class="mono box-title" style="font-size:13.5px">rpimonitord-snmp</text>
+  <text x="1005" y="868" text-anchor="middle" class="sans box-subtitle">shim pass_persist lancé par snmpd</text>
+  <text x="1005" y="889" text-anchor="middle" class="sans box-subtitle">client NDJSON du socket Unix de snmp.so</text>
+
+  <!-- SNMP shim <-> snmp.so socket -->
+  <line x1="1007" y1="818" x2="1007" y2="660" stroke="#D97706" stroke-width="1.8" marker-start="url(#arrow-amber)" marker-end="url(#arrow-amber)"/>
+  <text x="1019" y="800" class="sans arrow-label">NDJSON · socket Unix</text>
+
+  <rect x="907" y="950" width="200" height="44" rx="22" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+  <text x="1007" y="977" text-anchor="middle" class="sans box-subtitle" style="font-weight:600; fill:#334155">snmpd</text>
+  <line x1="1007" y1="948" x2="1007" y2="908" stroke="#475569" stroke-width="1.7" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="1019" y="933" class="sans arrow-label">SNMP · pass_persist</text>
+
+  <!-- Legend -->
+  <g>
+    <rect x="458" y="1026" width="12" height="12" rx="3" fill="#EFF6FF" stroke="#3B82F6"/>
+    <text x="478" y="1037" class="sans legend">Core</text>
+
+    <rect x="552" y="1026" width="12" height="12" rx="3" fill="#F5F3FF" stroke="#8B5CF6"/>
+    <text x="572" y="1037" class="sans legend">Bus Tokio</text>
+
+    <rect x="676" y="1026" width="12" height="12" rx="3" fill="#ECFDF5" stroke="#10B981"/>
+    <text x="696" y="1037" class="sans legend">Plugin natif .so</text>
+
+    <rect x="838" y="1026" width="12" height="12" rx="3" fill="#FFFBEB" stroke="#F59E0B"/>
+    <text x="858" y="1037" class="sans legend">Frontière process</text>
+
+    <rect x="1008" y="1026" width="12" height="12" rx="3" fill="#F1F5F9" stroke="#64748B"/>
+    <text x="1028" y="1037" class="sans legend">Processus externe</text>
+  </g>
+</svg>
