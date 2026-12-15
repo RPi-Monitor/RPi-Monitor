@@ -94,7 +94,7 @@
 
   <text x="1265" y="305" text-anchor="middle" class="sans chip-title">Plugin host</text>
   <text x="1265" y="334" text-anchor="middle" class="sans chip-detail">.so loading · C ABI</text>
-  <text x="1265" y="354" text-anchor="middle" class="sans chip-detail">Host API · bus channels</text>
+  <text x="1265" y="354" text-anchor="middle" class="sans chip-detail">Host API · one thread per plugin</text>
 
   <!-- Core <-> Bus -->
   <line x1="720" y1="407" x2="720" y2="443" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
@@ -125,24 +125,24 @@
   <text x="233" y="645" text-anchor="middle" class="sans plugin-detail">JSON via bus · RRD from disk</text>
 
   <text x="491" y="578" text-anchor="middle" class="mono plugin-title">rrd.so</text>
-  <text x="491" y="600" text-anchor="middle" class="sans plugin-role">History storage</text>
+  <text x="491" y="600" text-anchor="middle" class="sans plugin-role">History storage (thread)</text>
   <text x="491" y="626" text-anchor="middle" class="sans plugin-detail">rrrdb · RRD schema</text>
   <text x="491" y="645" text-anchor="middle" class="sans plugin-detail">history via the bus</text>
 
   <text x="749" y="578" text-anchor="middle" class="mono plugin-title">alerts.so</text>
-  <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Rules &amp; alerts</text>
+  <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Rules &amp; alerts (thread)</text>
   <text x="749" y="626" text-anchor="middle" class="sans plugin-detail">state machine</text>
   <text x="749" y="645" text-anchor="middle" class="sans plugin-detail">emits AlertRaised</text>
 
   <text x="1007" y="578" text-anchor="middle" class="mono plugin-title">snmp.so</text>
-  <text x="1007" y="600" text-anchor="middle" class="sans plugin-role">MIB/OID + socket NDJSON</text>
+  <text x="1007" y="600" text-anchor="middle" class="sans plugin-role">MIB/OID + socket (thread)</text>
   <text x="1007" y="626" text-anchor="middle" class="sans plugin-detail">dedicated Unix socket thread</text>
   <text x="1007" y="645" text-anchor="middle" class="sans plugin-detail">latest batch cached from bus</text>
 
   <text x="1265" y="578" text-anchor="middle" class="mono plugin-title">status.so</text>
-  <text x="1265" y="600" text-anchor="middle" class="sans plugin-role">JSON export (read-only)</text>
-  <text x="1265" y="626" text-anchor="middle" class="sans plugin-detail">static, dynamic, all, menu</text>
-  <text x="1265" y="645" text-anchor="middle" class="sans plugin-detail">latest batch cached from bus</text>
+  <text x="1265" y="600" text-anchor="middle" class="sans plugin-role">JSON export (thread)</text>
+  <text x="1265" y="626" text-anchor="middle" class="sans plugin-detail">latest batch cached from bus</text>
+  <text x="1265" y="645" text-anchor="middle" class="sans plugin-detail">writes files in --noserver</text>
 
   <!-- Browser direct to web.so -->
   <g filter="url(#shadow)">
