@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1500" height="960" viewBox="0 0 1500 960" role="img" aria-labelledby="title desc">
   <title id="title">Target architecture of RPi-Monitor in Rust</title>
-  <desc id="desc">Modular monolith: the Core orchestrates and collects, native .so plugins are loaded at startup. web.so serves HTTP :8888 in a dedicated thread; snmp.so serves the NDJSON Unix socket for the external pass_persist shim.</desc>
+  <desc id="desc">Modular monolith: the Core orchestrates and collects on a shared Tokio runtime, native Rust .so plugins run as async tasks, loaded at startup. web.so serves HTTP :8888; snmp.so serves the NDJSON Unix socket for the external pass_persist shim.</desc>
 
   <defs>
     <style>
@@ -93,8 +93,8 @@
   <text x="1007" y="354" text-anchor="middle" class="sans chip-detail">fail loudly if unsupported</text>
 
   <text x="1265" y="305" text-anchor="middle" class="sans chip-title">Plugin host</text>
-  <text x="1265" y="334" text-anchor="middle" class="sans chip-detail">.so loading · C ABI</text>
-  <text x="1265" y="354" text-anchor="middle" class="sans chip-detail">Host API · one thread per plugin</text>
+  <text x="1265" y="334" text-anchor="middle" class="sans chip-detail">.so loading · Rust ABI</text>
+  <text x="1265" y="354" text-anchor="middle" class="sans chip-detail">Host API · async tasks</text>
 
   <!-- Core <-> Bus -->
   <line x1="720" y1="407" x2="720" y2="443" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
@@ -106,7 +106,7 @@
   <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleBatch&gt;), AlertRaised · direct plugin request/reply</text>
 
   <!-- Bus <-> Plugins -->
-  <text x="112" y="536" class="sans section" fill="#047857">NATIVE .so PLUGINS — DYNAMICALLY LOADED AT STARTUP</text>
+  <text x="112" y="536" class="sans section" fill="#047857">RUST .so PLUGINS — ASYNC TASKS, LOADED AT STARTUP</text>
   <line x1="720" y1="515" x2="720" y2="548" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
   <text x="734" y="536" class="sans arrow-label">broadcast ↓ · emit / request ↑</text>
 
@@ -120,27 +120,27 @@
   </g>
 
   <text x="233" y="578" text-anchor="middle" class="mono plugin-title">web.so</text>
-  <text x="233" y="600" text-anchor="middle" class="sans plugin-role">HTTP server (thread)</text>
+  <text x="233" y="600" text-anchor="middle" class="sans plugin-role">HTTP server (async)</text>
   <text x="233" y="626" text-anchor="middle" class="sans plugin-detail">listens :8888 · endpoints</text>
   <text x="233" y="645" text-anchor="middle" class="sans plugin-detail">JSON via bus · RRD from disk</text>
 
   <text x="491" y="578" text-anchor="middle" class="mono plugin-title">rrd.so</text>
-  <text x="491" y="600" text-anchor="middle" class="sans plugin-role">History storage (thread)</text>
+  <text x="491" y="600" text-anchor="middle" class="sans plugin-role">History storage (async)</text>
   <text x="491" y="626" text-anchor="middle" class="sans plugin-detail">rrrdb · RRD schema</text>
   <text x="491" y="645" text-anchor="middle" class="sans plugin-detail">history via the bus</text>
 
   <text x="749" y="578" text-anchor="middle" class="mono plugin-title">alerts.so</text>
-  <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Rules &amp; alerts (thread)</text>
+  <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Rules &amp; alerts (async)</text>
   <text x="749" y="626" text-anchor="middle" class="sans plugin-detail">state machine</text>
   <text x="749" y="645" text-anchor="middle" class="sans plugin-detail">emits AlertRaised</text>
 
   <text x="1007" y="578" text-anchor="middle" class="mono plugin-title">snmp.so</text>
-  <text x="1007" y="600" text-anchor="middle" class="sans plugin-role">MIB/OID + socket (thread)</text>
-  <text x="1007" y="626" text-anchor="middle" class="sans plugin-detail">dedicated Unix socket thread</text>
+  <text x="1007" y="600" text-anchor="middle" class="sans plugin-role">MIB/OID + socket (async)</text>
+  <text x="1007" y="626" text-anchor="middle" class="sans plugin-detail">async Unix socket server</text>
   <text x="1007" y="645" text-anchor="middle" class="sans plugin-detail">latest batch cached from bus</text>
 
   <text x="1265" y="578" text-anchor="middle" class="mono plugin-title">status.so</text>
-  <text x="1265" y="600" text-anchor="middle" class="sans plugin-role">JSON export (thread)</text>
+  <text x="1265" y="600" text-anchor="middle" class="sans plugin-role">JSON export (async)</text>
   <text x="1265" y="626" text-anchor="middle" class="sans plugin-detail">latest batch cached from bus</text>
   <text x="1265" y="645" text-anchor="middle" class="sans plugin-detail">writes files in --noserver</text>
 
@@ -150,7 +150,7 @@
   </g>
   <text x="233" y="738" text-anchor="middle" class="sans box-title">HTTP browser</text>
   <text x="233" y="758" text-anchor="middle" class="sans box-subtitle">HTTP :8888 → web.so</text>
-  <text x="233" y="779" text-anchor="middle" class="sans box-subtitle">dedicated thread, inside rpimonitord</text>
+  <text x="233" y="779" text-anchor="middle" class="sans box-subtitle">async task, inside rpimonitord</text>
   <line x1="233" y1="708" x2="233" y2="660" stroke="#475569" stroke-width="1.8" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
   <text x="245" y="695" class="sans arrow-label">HTTP :8888</text>
 
