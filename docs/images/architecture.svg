@@ -108,7 +108,7 @@
   <!-- Bus -->
   <rect x="90" y="445" width="1320" height="68" rx="12" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
   <text x="112" y="471" class="sans section" fill="#5B21B6">TOKIO BUS</text>
-  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleBatch&gt;), AlertRaised/Cleared · direct plugin request/reply</text>
+  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleSnapshot&gt;), AlertRaised/Cleared/Resent · direct plugin request/reply</text>
 
   <!-- Bus <-> Plugins -->
   <text x="112" y="536" class="sans section" fill="#047857">RUST .so PLUGINS — ASYNC TASKS, LOADED AT STARTUP</text>
@@ -132,7 +132,7 @@
   <text x="491" y="578" text-anchor="middle" class="mono plugin-title">rrd.so</text>
   <text x="491" y="600" text-anchor="middle" class="sans plugin-role">History storage (async)</text>
   <text x="491" y="626" text-anchor="middle" class="sans plugin-detail">rrrdb · RRD schema</text>
-  <text x="491" y="645" text-anchor="middle" class="sans plugin-detail">history via the bus</text>
+  <text x="491" y="645" text-anchor="middle" class="sans plugin-detail">RRD files in datastore</text>
 
   <text x="749" y="578" text-anchor="middle" class="mono plugin-title">alerts.so</text>
   <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Rules &amp; alerts (async)</text>

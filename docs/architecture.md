@@ -14,15 +14,15 @@ These rules directly guide development:
 
 | # | Principle | Concrete application |
 | --- | --- | --- |
-| P1 | **The Core only orchestrates and collects** | Config, scheduling, collection, expressions, plugin host, and the current value of each metric (needed to build the cycle snapshot). No history, RRD, alert, web, SNMP, or NDJSON socket logic in the Core. |
-| P2 | **One collection pass, one snapshot per cycle** | Only sources due this tick are collected, in parallel with per-source timeouts; a source referencing `data.<name>` waits for the metrics it reads. Results are restored to configuration order, merged with retained values, and the full current snapshot is published once per cycle as `DataCollected(Arc<CycleBatch>)`. |
-| P3 | **The cycle snapshot is the only shared data** | Each cycle publishes one immutable `DataCollected(Arc<CycleBatch>)` holding every metric — collected this tick or retained — in configuration order. Plugins derive and own any local state they need (alert state, latest JSON/SNMP view); history is requested directly from `rrd.so` via a bus request (`oneshot`). The Core keeps only the current value of each metric, to build the snapshot: no history, no per-plugin views. |
-| P4 | **Communication over the bus, never direct calls** | A typed request + `oneshot` reply travels on the bus directly between plugins (e.g. `web.so` → `status.so`/`rrd.so`), **without going through the Core**. The Core does not route business requests. |
+| P1 | **The Core only orchestrates and collects** | Config, scheduling, collection, expressions, plugin host, and the state registry of current metric values (needed to build the cycle snapshot). No history, RRD, alert, web, SNMP, or NDJSON socket logic in the Core. |
+| P2 | **One collection pass, one snapshot per cycle** | Only sources due this tick are collected, in parallel with per-source timeouts; a source referencing `data.<name>` waits for the metrics it reads. Results are restored to configuration order, merged with retained values, and the full current snapshot is published once per cycle as `DataCollected(Arc<CycleSnapshot>)`. |
+| P3 | **The cycle snapshot is the only shared data** | Each cycle publishes one immutable `DataCollected(Arc<CycleSnapshot>)` holding every metric — collected this tick or retained — in configuration order. Plugins derive and own any local state they need (alert state, latest JSON/SNMP view); RRD files are read directly from the datastore on the blocking pool. The Core keeps only the current value of each metric, to build the snapshot: no history, no per-plugin views. |
+| P4 | **Communication over the bus, never direct calls** | A typed request + `oneshot` reply travels on the bus directly between plugins (e.g. `web.so` → `status.so`), **without going through the Core**. The Core does not route business requests. |
 | P5 | **Native Rust plugins loaded at startup** | `.so` `cdylib` libraries discovered in a protected directory, built from the same workspace, toolchain and lockfile as the daemon, loaded and initialized at startup. Load-time plugin API version/build fingerprint check; never mix builds. No hot reload: any plugin or config change requires a daemon restart. |
 | P6 | **One Tokio runtime for Core and plugins** | The Core owns a single Tokio `multi_thread` runtime; scheduling, collection, plugin tasks, HTTP/SNMP servers and the bus are async tasks on it. Plugins receive the runtime `Handle` and typed `PluginContext` from the Host API, create no runtime of their own, and expose async trait methods returning boxed futures. Blocking disk/RRD I/O and heavy serialization run on the blocking pool (`spawn_blocking`), never on runtime workers. Shutdown cancels and joins plugin tasks before unloading `.so` libraries. |
 | P7 | **Process boundaries only when justified** | `web.so` and `snmp.so` are in-process and talk to other plugins through the bus/Host API. Only the `pass_persist` shim `rpimonitord-snmp` is external (launched by `snmpd`): it is a client of the NDJSON Unix socket served by `snmp.so`. |
 | P8 | **Single configuration source** | Existing `*.conf` files, no migration. Each plugin owns its namespace (`web.*`, etc.); per-metric keys (`rrd`, `min`, `max`) are passed as opaque attributes. |
-| P9 | **Controlled loss and restarts** | Bounded queues: a lagging plugin misses snapshots and resumes at the next one; missed intervals are not reconstructed. Alerts publish on state change and again on each `resendperiod` tick while active. All plugins subscribe before the first collection cycle and receive the first snapshot. |
+| P9 | **Controlled loss and restarts** | Bounded queues: a lagging plugin misses snapshots and resumes at the next one; missed intervals are not reconstructed. Alerts publish on state change, send the raise command after `maxalertduration` then every `resendperiod`, and send the cancel command after `cancelvalidation`. All plugins subscribe before the first collection cycle and receive the first snapshot. |
 | P10 | **Observable compatibility** | The contract is the `tests/rust-e2e` black-box suite (run against either implementation through a SUT selector) plus a golden corpus captured from the Perl version. Unsupported `postprocess` expressions fail loudly at load time. |
 | P11 | **Trusted plugins only** | Root-owned directory not writable by others; plugin API version and daemon build fingerprint checked at load. Load failure is logged and the affected feature is disabled. The release profile sets `panic = "abort"`: a plugin panic or crash aborts the process, and the service manager (systemd `Restart=on-failure`) restarts it. Accepted cost. |
 | P12 | **Isolated collection critical path** | The collection task only collects, merges the results into the current snapshot, and publishes it. No disk/RRD I/O, JSON serialization, or plugin wait inside it; blocking work is sent to the blocking pool. Publishing is non-blocking; plugins run as independent async tasks. |
@@ -35,27 +35,28 @@ These rules directly guide development:
 
 | Component | Responsibilities |
 | --- | --- |
-| `Core` | Owns the single Tokio `multi_thread` runtime; parses config, schedules and collects, keeps the current value of each metric, loads Rust `.so` plugins and spawns their tasks, provides the bus and Host API, handles signals and the PID file. Holds no history and never handles HTTP/SNMP requests. |
+| `Core` | Owns the single Tokio `multi_thread` runtime; parses config, schedules and collects, keeps the state registry (current value and validity of each metric), loads Rust `.so` plugins and spawns their tasks, provides the bus and Host API, handles signals and the PID file. Holds no history and never handles HTTP/SNMP requests. |
 | `Tokio bus` | Broadcasts the cycle snapshot and alert events, and carries typed requests/replies between plugins. |
-| `rrd.so` | Async task: creates and updates RRD files via `rrrdb` on the blocking pool; writes every configured RRD metric on every snapshot (`value` or `U`), as the Perl version does; serves history read requests through direct bus requests. |
-| `alerts.so` | Async task: evaluates rules on every snapshot against current values, holds the state machine (`alertstate`, `currentalertdate`, `lastsendalertdate`, `resendperiod`, `cancelvalidation`), emits `AlertRaised`/`AlertCleared`/`AlertResent`, and publishes its full alert state on change so `status.so` can render the `alert` section of `dynamic.json`. |
+| `rrd.so` | Async task: creates and updates RRD files via `rrrdb` on the blocking pool; writes every configured RRD metric on every snapshot (`value` or `U`), as the Perl version does. |
+| `alerts.so` | Async task: evaluates rules on every snapshot against current values, holds the state machine (`alertstate`, `currentalertdate`, `maxalertduration`, `lastsendalertdate`, `resendperiod`, `currentcanceldate`, `cancelvalidation`), emits `AlertRaised`/`AlertCleared`/`AlertResent`, and publishes its full alert state on change so `status.so` can render the `alert` section of `dynamic.json`. |
 | `status.so` | Async task: read-only JSON rendering; keeps the latest snapshot from the bus, merges the alert state published by `alerts.so`, builds `static`, `dynamic`, `all`, `menu`, ... (heavy rendering/files on the blocking pool), answers JSON bus requests, and writes files in `--noserver` unless `--readonly`. |
 | `web.so` | Async HTTP server in the main process: listens on port 8888, serves static files and JSON/RRD endpoints (file reads on the blocking pool); talks over the async bus/Host API. |
-| `snmp.so` | In-process async task: MIB/OID tree logic + async NDJSON Unix socket server; keeps the latest snapshot from the bus and queries `rrd.so` over the bus when needed. |
+| `snmp.so` | In-process async task: MIB/OID tree logic + async NDJSON Unix socket server; keeps the latest snapshot from the bus and answers OID queries from it. |
 | `rpimonitord-snmp` | `pass_persist` shim launched by `snmpd`; NDJSON client of the `snmp.so` Unix socket (only process boundary). |
 
-There is no history and no shared state registry in the Core: it keeps only the
-current value of each metric so that it can publish a complete snapshot every
-cycle. State is owned where it is used: `rrd.so` persists history in RRD
-files, `alerts.so` keeps alert state, `status.so` and `snmp.so` keep the latest
-snapshot received on the bus to answer on-demand requests, and `web.so` reads
-static/RRD files from disk (via the blocking pool) and queries plugins over the
-bus. Without `status.so`, collection, RRD and alerts keep working; only JSON
-export is unavailable, and `web.so` answers 503 on JSON endpoints.
+The Core has no history and no plugin state: its state registry holds only
+the current value and validity of each metric, so that it can publish a
+complete snapshot every cycle. State is owned where it is used: `rrd.so`
+persists history in RRD files, `alerts.so` keeps alert state, `status.so` and
+`snmp.so` keep the latest snapshot received on the bus to answer on-demand
+requests, and `web.so` reads static/RRD files from disk (via the blocking
+pool) and queries plugins over the bus. Without `status.so`, collection, RRD and
+alerts keep working; only JSON export is unavailable, and `web.so` answers 503
+on JSON endpoints.
 
 ### Cycle snapshot
 
-`CycleBatch` is an immutable, configuration-ordered snapshot of **every**
+`CycleSnapshot` is an immutable, configuration-ordered snapshot of **every**
 metric: name, raw extracted value (a string, as the Perl version produces it),
 its numeric interpretation when the value is numeric, the last collection
 timestamp, and validity. Static metrics are collected once at startup and
@@ -86,7 +87,7 @@ tick
   └─ sources due this tick, parallel (per-source timeout),
      dependency-ordered on data.<name> references
        └─ regex + postprocess
-            └─ merge into the current snapshot, publish DataCollected(Arc<CycleBatch>)
+            └─ merge into the current snapshot, publish DataCollected(Arc<CycleSnapshot>)
                  ├─ rrd.so    : writes every configured metric, value or U (blocking pool)
                  ├─ alerts.so : evaluates rules on current values, emits alert events
                  ├─ status.so : replaces its snapshot, merges alert state, regenerates JSON
@@ -115,7 +116,7 @@ browser
 ```text
 snmpd → rpimonitord-snmp (external pass_persist shim)
   → NDJSON Unix socket → snmp.so (async task inside rpimonitord)
-  → latest snapshot + direct bus (rrd.so) + MIB/OID logic
+  → latest snapshot + MIB/OID logic
   → NDJSON response → PING / GET / NEXT
 ```
 
