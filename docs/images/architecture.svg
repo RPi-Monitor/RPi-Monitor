@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1500" height="960" viewBox="0 0 1500 960" role="img" aria-labelledby="title desc">
   <title id="title">Target architecture of RPi-Monitor in Rust</title>
-  <desc id="desc">Modular monolith: the Core orchestrates and collects on a shared Tokio runtime, native Rust .so plugins run as async tasks, loaded at startup. web.so serves HTTP :8888; snmp.so serves the NDJSON Unix socket for the external pass_persist shim.</desc>
+  <desc id="desc">Modular monolith: the Core orchestrates and collects on a shared Tokio runtime. Cargo features enable compiled-in Rust modules (implementing a Module trait), which run as async tasks, started at startup. web serves HTTP :8888; snmp serves the NDJSON Unix socket for the external pass_persist shim. The full build enables all modules; a light build omits snmp.</desc>
 
   <defs>
     <style>
@@ -11,9 +11,9 @@
       .section { font-size: 12px; font-weight: 700; letter-spacing: .8px; }
       .chip-title { font-size: 13.5px; font-weight: 700; fill: #1E40AF; }
       .chip-detail { font-size: 11.5px; fill: #475569; }
-      .plugin-title { font-size: 13.5px; font-weight: 700; fill: #065F46; }
-      .plugin-role { font-size: 11.5px; font-weight: 700; fill: #047857; }
-      .plugin-detail { font-size: 11px; fill: #475569; }
+      .module-title { font-size: 13.5px; font-weight: 700; fill: #065F46; }
+      .module-role { font-size: 11.5px; font-weight: 700; fill: #047857; }
+      .module-detail { font-size: 11px; fill: #475569; }
       .box-title { font-size: 13.5px; font-weight: 700; fill: #1E293B; }
       .box-subtitle { font-size: 11.5px; fill: #475569; }
       .arrow-label { font-size: 11px; fill: #475569; }
@@ -45,7 +45,7 @@
 
   <!-- Header -->
   <text x="50" y="48" class="sans title">RPi-Monitor — target architecture (Rust)</text>
-  <text x="50" y="76" class="sans subtitle">Modular monolith · minimal Core · native .so plugins loaded at startup</text>
+  <text x="50" y="76" class="sans subtitle">Modular monolith · minimal Core · Cargo features enabling Rust modules</text>
 
   <!-- External configuration -->
   <g filter="url(#shadow)">
@@ -61,7 +61,7 @@
   <text x="1416" y="207" text-anchor="end" class="sans section" fill="#64748B">rpimonitord PROCESS</text>
 
   <line x1="250" y1="158" x2="250" y2="232" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
-  <text x="262" y="207" class="sans arrow-label">loaded before plugins</text>
+  <text x="262" y="207" class="sans arrow-label">loaded before modules</text>
 
   <!-- Core -->
   <rect x="90" y="235" width="1320" height="170" rx="14" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
@@ -97,8 +97,8 @@
   <text x="1071.5" y="334" text-anchor="middle" class="sans chip-detail">in-memory source of truth</text>
   <text x="1071.5" y="354" text-anchor="middle" class="sans chip-detail">current values + validity</text>
 
-  <text x="1286.5" y="305" text-anchor="middle" class="sans chip-title">Plugin host</text>
-  <text x="1286.5" y="334" text-anchor="middle" class="sans chip-detail">.so loading · Rust ABI</text>
+  <text x="1286.5" y="305" text-anchor="middle" class="sans chip-title">Module registry</text>
+  <text x="1286.5" y="334" text-anchor="middle" class="sans chip-detail">Cargo features · startup</text>
   <text x="1286.5" y="354" text-anchor="middle" class="sans chip-detail">Host API · async tasks</text>
 
   <!-- Core <-> Bus -->
@@ -108,14 +108,14 @@
   <!-- Bus -->
   <rect x="90" y="445" width="1320" height="68" rx="12" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
   <text x="112" y="471" class="sans section" fill="#5B21B6">TOKIO BUS</text>
-  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleSnapshot&gt;), AlertRaised/Cleared/Resent · direct plugin request/reply</text>
+  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleSnapshot&gt;), AlertRaised/Cleared/Resent · direct module request/reply</text>
 
-  <!-- Bus <-> Plugins -->
-  <text x="112" y="536" class="sans section" fill="#047857">RUST .so PLUGINS — ASYNC TASKS, LOADED AT STARTUP</text>
+  <!-- Bus <-> Modules -->
+  <text x="112" y="536" class="sans section" fill="#047857">RUST MODULES — ASYNC TASKS, COMPILED IN, STARTED AT STARTUP</text>
   <line x1="720" y1="515" x2="720" y2="548" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
   <text x="734" y="536" class="sans arrow-label">broadcast ↓ · emit / request ↑</text>
 
-  <!-- Plugin cards -->
+  <!-- Module cards -->
   <g filter="url(#card-shadow)">
     <rect x="112" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
     <rect x="370" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
@@ -124,37 +124,39 @@
     <rect x="1144" y="550" width="242" height="106" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.2"/>
   </g>
 
-  <text x="233" y="578" text-anchor="middle" class="mono plugin-title">web.so</text>
-  <text x="233" y="600" text-anchor="middle" class="sans plugin-role">HTTP server (async)</text>
-  <text x="233" y="626" text-anchor="middle" class="sans plugin-detail">listens :8888 · endpoints</text>
-  <text x="233" y="645" text-anchor="middle" class="sans plugin-detail">JSON via bus · RRD from disk</text>
+  <text x="233" y="578" text-anchor="middle" class="mono module-title">web</text>
+  <text x="233" y="600" text-anchor="middle" class="sans module-role">HTTP server (async)</text>
+  <text x="233" y="626" text-anchor="middle" class="sans module-detail">listens :8888 · endpoints</text>
+  <text x="233" y="645" text-anchor="middle" class="sans module-detail">JSON via bus · RRD from disk</text>
 
-  <text x="491" y="578" text-anchor="middle" class="mono plugin-title">rrd.so</text>
-  <text x="491" y="600" text-anchor="middle" class="sans plugin-role">History storage (async)</text>
-  <text x="491" y="626" text-anchor="middle" class="sans plugin-detail">rrrdb · RRD schema</text>
-  <text x="491" y="645" text-anchor="middle" class="sans plugin-detail">RRD files in datastore</text>
+  <text x="491" y="578" text-anchor="middle" class="mono module-title">rrd</text>
+  <text x="491" y="600" text-anchor="middle" class="sans module-role">History storage (async)</text>
+  <text x="491" y="626" text-anchor="middle" class="sans module-detail">rrrdb · RRD schema</text>
+  <text x="491" y="645" text-anchor="middle" class="sans module-detail">RRD files in datastore</text>
 
-  <text x="749" y="578" text-anchor="middle" class="mono plugin-title">alerts.so</text>
-  <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Rules &amp; alerts (async)</text>
-  <text x="749" y="626" text-anchor="middle" class="sans plugin-detail">state machine</text>
-  <text x="749" y="645" text-anchor="middle" class="sans plugin-detail">emits alert events</text>
+  <text x="749" y="578" text-anchor="middle" class="mono module-title">alerts</text>
+  <text x="749" y="600" text-anchor="middle" class="sans module-role">Rules &amp; alerts (async)</text>
+  <text x="749" y="626" text-anchor="middle" class="sans module-detail">state machine</text>
+  <text x="749" y="645" text-anchor="middle" class="sans module-detail">emits alert events</text>
 
-  <text x="1007" y="578" text-anchor="middle" class="mono plugin-title">snmp.so</text>
-  <text x="1007" y="600" text-anchor="middle" class="sans plugin-role">MIB/OID + socket (async)</text>
-  <text x="1007" y="626" text-anchor="middle" class="sans plugin-detail">async Unix socket server</text>
-  <text x="1007" y="645" text-anchor="middle" class="sans plugin-detail">latest snapshot from bus</text>
+  <text x="1007" y="578" text-anchor="middle" class="mono module-title">snmp</text>
+  <text x="1007" y="600" text-anchor="middle" class="sans module-role">MIB/OID + socket (async)</text>
+  <text x="1007" y="626" text-anchor="middle" class="sans module-detail">async Unix socket server</text>
+  <text x="1007" y="645" text-anchor="middle" class="sans module-detail">latest snapshot from bus</text>
 
-  <text x="1265" y="578" text-anchor="middle" class="mono plugin-title">status.so</text>
-  <text x="1265" y="600" text-anchor="middle" class="sans plugin-role">JSON export (async)</text>
-  <text x="1265" y="626" text-anchor="middle" class="sans plugin-detail">latest snapshot from bus</text>
-  <text x="1265" y="645" text-anchor="middle" class="sans plugin-detail">writes files in --noserver</text>
+  <text x="1265" y="578" text-anchor="middle" class="mono module-title">status</text>
+  <text x="1265" y="600" text-anchor="middle" class="sans module-role">JSON export (async)</text>
+  <text x="1265" y="626" text-anchor="middle" class="sans module-detail">latest snapshot from bus</text>
+  <text x="1265" y="645" text-anchor="middle" class="sans module-detail">writes files in --noserver</text>
 
-  <!-- Browser direct to web.so -->
+  <text x="450" y="674" class="sans" style="font-size:11px; fill:#64748B">light build: compiled without the snmp feature</text>
+
+  <!-- Browser direct to web -->
   <g filter="url(#shadow)">
     <rect x="83" y="710" width="300" height="86" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
   </g>
   <text x="233" y="738" text-anchor="middle" class="sans box-title">HTTP browser</text>
-  <text x="233" y="758" text-anchor="middle" class="sans box-subtitle">HTTP :8888 → web.so</text>
+  <text x="233" y="758" text-anchor="middle" class="sans box-subtitle">HTTP :8888 → web</text>
   <text x="233" y="779" text-anchor="middle" class="sans box-subtitle">async task, inside rpimonitord</text>
   <line x1="233" y1="708" x2="233" y2="660" stroke="#475569" stroke-width="1.8" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
   <text x="245" y="695" class="sans arrow-label">HTTP :8888</text>
@@ -165,9 +167,9 @@
   </g>
   <text x="1005" y="738" text-anchor="middle" class="mono box-title" style="font-size:13.5px">rpimonitord-snmp</text>
   <text x="1005" y="758" text-anchor="middle" class="sans box-subtitle">pass_persist shim launched by snmpd</text>
-  <text x="1005" y="779" text-anchor="middle" class="sans box-subtitle">NDJSON client of the snmp.so Unix socket</text>
+  <text x="1005" y="779" text-anchor="middle" class="sans box-subtitle">NDJSON client of the snmp Unix socket</text>
 
-  <!-- SNMP shim <-> snmp.so socket -->
+  <!-- SNMP shim <-> snmp socket -->
   <line x1="1007" y1="708" x2="1007" y2="660" stroke="#D97706" stroke-width="1.8" marker-start="url(#arrow-amber)" marker-end="url(#arrow-amber)"/>
   <text x="1019" y="690" class="sans arrow-label">NDJSON · socket Unix</text>
 
@@ -185,7 +187,7 @@
     <text x="572" y="927" class="sans legend">Tokio bus</text>
 
     <rect x="676" y="916" width="12" height="12" rx="3" fill="#ECFDF5" stroke="#10B981"/>
-    <text x="696" y="927" class="sans legend">Native .so plugin</text>
+    <text x="696" y="927" class="sans legend">Compiled-in module</text>
 
     <rect x="838" y="916" width="12" height="12" rx="3" fill="#FFFBEB" stroke="#F59E0B"/>
     <text x="858" y="927" class="sans legend">Unix socket (NDJSON)</text>
