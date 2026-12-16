@@ -23,8 +23,8 @@ These rules directly guide development:
 | P7 | **Process boundaries only when justified** | `web.so` and `snmp.so` are in-process and talk to other plugins through the bus/Host API. Only the `pass_persist` shim `rpimonitord-snmp` is external (launched by `snmpd`): it is a client of the NDJSON Unix socket served by `snmp.so`. |
 | P8 | **Single configuration source** | Existing `*.conf` files, no migration. Each plugin owns its namespace (`web.*`, etc.); per-metric keys (`rrd`, `min`, `max`) are passed as opaque attributes. |
 | P9 | **Controlled loss and restarts** | Bounded queues: a lagging plugin misses snapshots and resumes at the next one; missed intervals are not reconstructed. Alerts publish on state change and again on each `resendperiod` tick while active. All plugins subscribe before the first collection cycle and receive the first snapshot. |
-| P10 | **Observable compatibility** | The contract is the `tests/rust-e2e` black-box suite and a golden Perl corpus. Unsupported `postprocess` expressions fail loudly at load time. |
-| P11 | **Trusted plugins only** | Root-owned directory not writable by others; plugin API version and daemon build fingerprint checked at load. Load failure is logged (plugin skipped unless required). The release profile sets `panic = "abort"`: a plugin panic or crash aborts the process, and the service manager (systemd `Restart=on-failure`) restarts it. Accepted cost. |
+| P10 | **Observable compatibility** | The contract is the `tests/rust-e2e` black-box suite (run against either implementation through a SUT selector) plus a golden corpus captured from the Perl version. Unsupported `postprocess` expressions fail loudly at load time. |
+| P11 | **Trusted plugins only** | Root-owned directory not writable by others; plugin API version and daemon build fingerprint checked at load. Load failure is logged and the affected feature is disabled. The release profile sets `panic = "abort"`: a plugin panic or crash aborts the process, and the service manager (systemd `Restart=on-failure`) restarts it. Accepted cost. |
 | P12 | **Isolated collection critical path** | The collection task only collects, merges the results into the current snapshot, and publishes it. No disk/RRD I/O, JSON serialization, or plugin wait inside it; blocking work is sent to the blocking pool. Publishing is non-blocking; plugins run as independent async tasks. |
 
 ## 3. Overview
@@ -130,9 +130,20 @@ signal → stop collection → close listeners, cancel and join plugin tasks (ti
 
 ### Lifecycle
 
-A plugin is loaded only at startup, if configured or explicitly enabled. A `.so`
-that is present but not configured is not started. A load or initialization
-failure is logged and the plugin is skipped, unless it is marked as required.
+Plugins are loaded only at startup. The build ships a fixed set; the legacy
+switches select which ones start, with no new plugin keys:
+
+| Plugin | Started when |
+| --- | --- |
+| `status.so` | always |
+| `alerts.so` | always |
+| `rrd.so` | unless `-r`/`--readonly` or `daemon.readonly` |
+| `web.so` | unless `-n`/`--noserver` or `daemon.noserver` |
+| `snmp.so` | always (serves the NDJSON socket for `rpimonitord-snmp`) |
+
+Any other `.so` found in the plugin directory is ignored and logged. A load or
+initialization failure is logged and the affected feature is disabled; the
+remaining plugins and the daemon keep running.
 
 ### Rust plugin interface
 
@@ -166,17 +177,50 @@ business requests, owns no history, and keeps only the current metric values
 needed to build each snapshot; plugins keep their own local views of the
 snapshots they receive.
 
+### Bus semantics
+
+- Snapshots and alert events are broadcasts on bounded channels; a subscriber
+  that lags skips to the next snapshot (P9).
+- A request carries a deadline (default `daemon.timeout`, the legacy KPI read
+  timeout). If the peer is absent, its queue is full or the deadline expires,
+  the caller gets a typed error and degrades without blocking: HTTP answers
+  `503` on the affected endpoint, `snmp.so` answers from its last snapshot,
+  and the failure is logged.
+- Peers subscribe before the first snapshot. On shutdown the host stops
+  accepting requests, closes the bus, cancels plugin tasks, waits for them
+  with a timeout, then unloads the `.so` files.
+
 ## 6. Compatibility and known constraints
 
-Must preserve: configuration syntax and key order, CLI and exit codes, help,
-`-s` in `Data::Dumper` format, HTTP/JSON endpoints (key order with `serde_json`
-and `preserve_order`), RRD schema (5 RRA, `GAUGE`, `COUNTER`, `DERIVE`,
-heartbeat 600, `U`), alerts, MIB/OIDs, `pass_persist`, signals and PID file.
+Must preserve: configuration file syntax and index order (first-appearance
+numbering), CLI options and exit codes, `-h`, `-s` in `Data::Dumper` shape,
+HTTP routes and JSON documents (parsed content, not key order), RRD schema
+(5 RRA, `GAUGE`, `COUNTER`, `DERIVE`, heartbeat 600, `U`), alerts, MIB/OIDs,
+`pass_persist`, signals and PID file. JSON object key order and `Data::Dumper`
+line order are not part of the contract: Perl's `JSON` emits hash order, which
+is randomized per process, so `serde_json` needs no `preserve_order` feature
+and consumers/tests compare parsed structures (or substrings). Array order
+(configuration order, paths) is significant.
 
 Points to address during development:
 
-- `rrrdb` v1 does not yet support `COUNTER`; implement it and test it
-  differentially against `rrdtool`.
+- `rrrdb` (separate crate and repository, consumed as a pinned dependency) v1
+  accepts only `GAUGE` and `DERIVE`; add `COUNTER` and test it differentially
+  against `rrdtool`.
+- The `tests/rust-e2e` harness currently exercises only the Perl script:
+  `binary_path()` and `Command::new("perl")` are hardcoded in
+  `tests/rust-e2e/src/lib.rs`. Give it a SUT selector so the same cases run
+  against the Rust binary. No golden corpus is checked in yet: capture one from
+  the Perl version (JSON documents, `-s`, RRD files, HTTP responses, MIB)
+  before the switchover.
+- **Legacy CLI and no-op keys (decided for v1).** `-m`/`--mib` loads the
+  configuration, prints the MIB to stdout and exits 0 without starting plugins
+  or the runtime; `-s`/`--show` prints the configuration and exits 0.
+  `-r`/`--readonly` (or `daemon.readonly`) skips `rrd.so` and the JSON files
+  written to `webroot`, leaving `/static.json`, `/dynamic.json` and SNMP
+  available; `-n`/`--noserver` skips `web.so`. `daemon.sharedmemkey` is
+  parsed and ignored with a startup warning: the in-process bus replaces
+  `IPC::ShareLite` shared memory.
 - Arbitrary Perl `postprocess` expressions will not all be supported: define the
   shipped subset and fail loudly at load time with file and line for the rest.
 - Plugins and daemon are distributed together for the same target/libc; there
@@ -214,21 +258,25 @@ rpimonitord/
 │       ├── status/           JSON documents
 │       ├── web/              async HTTP server (port 8888)
 │       └── snmp/             MIB/OID + async NDJSON Unix socket server
-├── bin/
-│   ├── rpimonitord.rs        daemon, CLI, signals, PID file
-│   └── rpimonitord-snmp.rs   pass_persist shim (NDJSON client)
-└── rrrdb/                    local dependency
+└── bin/
+    ├── rpimonitord.rs        daemon, CLI, signals, PID file
+    └── rpimonitord-snmp.rs   pass_persist shim (NDJSON client)
 ```
+
+`rrrdb` is an external crate living in its own repository, pinned as a
+dependency of `rrd.so`.
 
 ## 8. Phasing
 
-1. Skeleton: workspace, CLI, ordered configuration parser, `-s`, `-h`, `-V`.
+1. Skeleton: workspace, CLI, ordered configuration parser, `-s`, `-h`, `-V`; SUT selector in the e2e harness.
 2. Core: parallel collection, expressions, scheduler (LCM), bus.
 3. Plugin host: Rust cdylib interface, `plugin-api`, task spawning/cancellation, startup loading, shutdown, load tests.
-4. `status`/JSON and `rrd` plugins (with `rrrdb` and `COUNTER`).
+4. `status`/`JSON` and `rrd` plugins (with the external `rrrdb` crate and `COUNTER`).
 5. NDJSON Unix socket server in `snmp.so` + `pass_persist` shim.
 6. `alerts` plugin.
 7. Orchestrator: daemonize, PID file, signals, systemd restart contract.
 8. Interactive mode `-i` last.
 
-Each phase is validated against the full e2e suite.
+Each phase is validated against the subset of `tests/rust-e2e` covering the
+behaviour it adds, run against the Rust binary through the SUT selector; the
+full suite is the release gate once the Rust daemon replaces the Perl one.
