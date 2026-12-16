@@ -69,32 +69,37 @@
 
   <!-- Core cards -->
   <g filter="url(#card-shadow)">
-    <rect x="112" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
-    <rect x="370" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
-    <rect x="628" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
-    <rect x="886" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
-    <rect x="1144" y="274" width="242" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="112" y="274" width="199" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="327" y="274" width="199" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="542" y="274" width="199" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="757" y="274" width="199" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="972" y="274" width="199" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="1187" y="274" width="199" height="114" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
   </g>
 
-  <text x="233" y="305" text-anchor="middle" class="sans chip-title">Config</text>
-  <text x="233" y="334" text-anchor="middle" class="sans chip-detail">*.conf files, includes</text>
-  <text x="233" y="354" text-anchor="middle" class="sans chip-detail">key order · 1-based index</text>
+  <text x="211.5" y="305" text-anchor="middle" class="sans chip-title">Config</text>
+  <text x="211.5" y="334" text-anchor="middle" class="sans chip-detail">*.conf files, includes</text>
+  <text x="211.5" y="354" text-anchor="middle" class="sans chip-detail">key order · 1-based index</text>
 
-  <text x="491" y="305" text-anchor="middle" class="sans chip-title">Scheduler</text>
-  <text x="491" y="334" text-anchor="middle" class="sans chip-detail">delay, maxinterval</text>
-  <text x="491" y="354" text-anchor="middle" class="sans chip-detail">LCM of intervals</text>
+  <text x="426.5" y="305" text-anchor="middle" class="sans chip-title">Scheduler</text>
+  <text x="426.5" y="334" text-anchor="middle" class="sans chip-detail">delay, maxinterval</text>
+  <text x="426.5" y="354" text-anchor="middle" class="sans chip-detail">LCM of intervals</text>
 
-  <text x="749" y="305" text-anchor="middle" class="sans chip-title">Collector</text>
-  <text x="749" y="334" text-anchor="middle" class="sans chip-detail">parallel sources</text>
-  <text x="749" y="354" text-anchor="middle" class="sans chip-detail">per-source timeout</text>
+  <text x="641.5" y="305" text-anchor="middle" class="sans chip-title">Collector</text>
+  <text x="641.5" y="334" text-anchor="middle" class="sans chip-detail">parallel sources</text>
+  <text x="641.5" y="354" text-anchor="middle" class="sans chip-detail">per-source timeout</text>
 
-  <text x="1007" y="305" text-anchor="middle" class="sans chip-title">Expressions</text>
-  <text x="1007" y="334" text-anchor="middle" class="sans chip-detail">regex + postprocess</text>
-  <text x="1007" y="354" text-anchor="middle" class="sans chip-detail">fail loudly if unsupported</text>
+  <text x="856.5" y="305" text-anchor="middle" class="sans chip-title">Expressions</text>
+  <text x="856.5" y="334" text-anchor="middle" class="sans chip-detail">regex + postprocess</text>
+  <text x="856.5" y="354" text-anchor="middle" class="sans chip-detail">fail loudly if unsupported</text>
 
-  <text x="1265" y="305" text-anchor="middle" class="sans chip-title">Plugin host</text>
-  <text x="1265" y="334" text-anchor="middle" class="sans chip-detail">.so loading · Rust ABI</text>
-  <text x="1265" y="354" text-anchor="middle" class="sans chip-detail">Host API · async tasks</text>
+  <text x="1071.5" y="305" text-anchor="middle" class="sans chip-title">State registry</text>
+  <text x="1071.5" y="334" text-anchor="middle" class="sans chip-detail">in-memory source of truth</text>
+  <text x="1071.5" y="354" text-anchor="middle" class="sans chip-detail">current values + validity</text>
+
+  <text x="1286.5" y="305" text-anchor="middle" class="sans chip-title">Plugin host</text>
+  <text x="1286.5" y="334" text-anchor="middle" class="sans chip-detail">.so loading · Rust ABI</text>
+  <text x="1286.5" y="354" text-anchor="middle" class="sans chip-detail">Host API · async tasks</text>
 
   <!-- Core <-> Bus -->
   <line x1="720" y1="407" x2="720" y2="443" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
@@ -103,7 +108,7 @@
   <!-- Bus -->
   <rect x="90" y="445" width="1320" height="68" rx="12" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
   <text x="112" y="471" class="sans section" fill="#5B21B6">TOKIO BUS</text>
-  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleBatch&gt;), AlertRaised · direct plugin request/reply</text>
+  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleBatch&gt;), AlertRaised/Cleared · direct plugin request/reply</text>
 
   <!-- Bus <-> Plugins -->
   <text x="112" y="536" class="sans section" fill="#047857">RUST .so PLUGINS — ASYNC TASKS, LOADED AT STARTUP</text>
@@ -132,16 +137,16 @@
   <text x="749" y="578" text-anchor="middle" class="mono plugin-title">alerts.so</text>
   <text x="749" y="600" text-anchor="middle" class="sans plugin-role">Rules &amp; alerts (async)</text>
   <text x="749" y="626" text-anchor="middle" class="sans plugin-detail">state machine</text>
-  <text x="749" y="645" text-anchor="middle" class="sans plugin-detail">emits AlertRaised</text>
+  <text x="749" y="645" text-anchor="middle" class="sans plugin-detail">emits alert events</text>
 
   <text x="1007" y="578" text-anchor="middle" class="mono plugin-title">snmp.so</text>
   <text x="1007" y="600" text-anchor="middle" class="sans plugin-role">MIB/OID + socket (async)</text>
   <text x="1007" y="626" text-anchor="middle" class="sans plugin-detail">async Unix socket server</text>
-  <text x="1007" y="645" text-anchor="middle" class="sans plugin-detail">latest batch cached from bus</text>
+  <text x="1007" y="645" text-anchor="middle" class="sans plugin-detail">latest snapshot from bus</text>
 
   <text x="1265" y="578" text-anchor="middle" class="mono plugin-title">status.so</text>
   <text x="1265" y="600" text-anchor="middle" class="sans plugin-role">JSON export (async)</text>
-  <text x="1265" y="626" text-anchor="middle" class="sans plugin-detail">latest batch cached from bus</text>
+  <text x="1265" y="626" text-anchor="middle" class="sans plugin-detail">latest snapshot from bus</text>
   <text x="1265" y="645" text-anchor="middle" class="sans plugin-detail">writes files in --noserver</text>
 
   <!-- Browser direct to web.so -->
