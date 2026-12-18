@@ -1,0 +1,80 @@
+# Roadmap — Rust port of `rpimonitord`
+
+## Principles
+
+- Proceed in incremental phases, with a verifiable result at each step.
+- Preserve observable compatibility with the Perl implementation.
+- Detail each phase only when it is implemented.
+
+## Phases
+
+### 1. Rust skeleton and compatibility foundation
+
+Create the workspace and the `rpimonitord` binary, the CLI and the `-h` and `-V` options. Add the system under test (SUT) selector to the e2e tests and the required Perl reference corpus.
+
+**Expected result:** a minimal Rust binary whose basic CLI behaviour can be compared with Perl's.
+
+### 2. Configuration loading
+
+Implement the ordered configuration parser: read files and includes, defaults, namespaces and first-appearance indexing. Validate configuration at load time, with an explicit failure (file and line) for unsupported `postprocess` expressions, and wire up `-s`.
+
+**Expected result:** a compatible legacy configuration is loaded and validated; `-s` prints the resolved configuration and unsupported entries fail with a located diagnostic.
+
+### 3. Metrics collection
+
+Implement parallel collection with dependencies and timeouts, as well as expressions (supported regex and `postprocess`), from the loaded configuration.
+
+**Expected result:** due sources are evaluated in the correct order and produce raw and numeric values usable for the cycles.
+
+### 4. Scheduler, state and bus
+
+Implement the scheduler (LCM), the state registry, immutable snapshots and bounded communications.
+
+**Expected result:** each scheduled cycle produces and publishes a complete snapshot, in configuration order.
+
+### 5. Module framework
+
+Define `Module`, `ModuleContext` and the Host API, then set up Cargo features, startup, selection by legacy options, failure isolation and task shutdown.
+
+**Expected result:** compiled modules can be enabled, disabled and stopped cleanly without stopping the daemon.
+
+### 6. `status` and `rrd` modules
+
+Produce the JSON documents and persist metrics via `rrrdb`, with `COUNTER` support and differential tests.
+
+**Expected result:** JSON and RRD exports are comparable to Perl behaviour.
+
+### 7. `web` module
+
+Implement the async HTTP server, static and RRD files, bus requests to `status`, path protection and `503` degradation.
+
+**Expected result:** HTTP routes and their responses are compatible, without going through the Core.
+
+### 8. SNMP and `pass_persist` shim
+
+Implement the NDJSON Unix server, MIB/OID logic, the `-m` option and the `rpimonitord-snmp` binary.
+
+**Expected result:** `PING`, `GET` and `NEXT` requests are compatible with `snmpd`.
+
+### 9. `alerts` module
+
+Implement the state machine, events, alert commands and publication of alert state for `status`.
+
+**Expected result:** alerts meet the timing and legacy behaviour.
+
+### 10. Daemon orchestration
+
+Implement daemonize, the PID file, signals and the systemd restart contract.
+
+**Expected result:** the service lifecycle is compatible and controlled by the service manager.
+
+### 11. Interactive mode `-i`
+
+Implement interactive mode after the daemon has stabilized.
+
+**Expected result:** `-i` mode is compatible and the full e2e suite can serve as the release criterion.
+
+## Validation
+
+- At each phase: run the subset of `tests/rust-e2e` covering the added behaviour, via the SUT selector.
+- Before replacing Perl: run the full suite and compare the results with the reference corpus captured from Perl.
