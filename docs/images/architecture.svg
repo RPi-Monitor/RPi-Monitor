@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1500" height="960" viewBox="0 0 1500 960" role="img" aria-labelledby="title desc">
   <title id="title">Target architecture of RPi-Monitor in Rust</title>
-  <desc id="desc">Modular monolith: the Core orchestrates and collects on a shared Tokio runtime. Cargo features enable compiled-in Rust modules (implementing a Module trait), which run as async tasks, started at startup. web serves HTTP :8888; snmp serves the NDJSON Unix socket for the external pass_persist shim. The full build enables all modules; a light build omits snmp.</desc>
+  <desc id="desc">Modular monolith: the Core orchestrates and collects on a shared Tokio runtime. Cargo features enable compiled-in Rust modules, which receive snapshots through bounded per-module FIFOs. The application owns log rotation; systemd is optional supervision. web serves HTTP :8888; optional snmp serves the NDJSON Unix socket for the external pass_persist shim. A light build omits snmp.</desc>
 
   <defs>
     <style>
@@ -45,7 +45,7 @@
 
   <!-- Header -->
   <text x="50" y="48" class="sans title">RPi-Monitor — target architecture (Rust)</text>
-  <text x="50" y="76" class="sans subtitle">Modular monolith · minimal Core · Cargo features enabling Rust modules</text>
+  <text x="50" y="76" class="sans subtitle">Modular monolith · bounded module FIFOs · application-owned log rotation</text>
 
   <!-- External configuration -->
   <g filter="url(#shadow)">
@@ -108,12 +108,12 @@
   <!-- Bus -->
   <rect x="90" y="445" width="1320" height="68" rx="12" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
   <text x="112" y="471" class="sans section" fill="#5B21B6">TOKIO BUS</text>
-  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">broadcast DataCollected(Arc&lt;CycleSnapshot&gt;), AlertRaised/Cleared/Resent · direct module request/reply</text>
+  <text x="112" y="492" class="sans" style="font-size:11.5px; fill:#5B21B6">bounded FIFO per module for CycleSnapshot · separate alert events and typed request/reply</text>
 
   <!-- Bus <-> Modules -->
   <text x="112" y="536" class="sans section" fill="#047857">RUST MODULES — ASYNC TASKS, COMPILED IN, STARTED AT STARTUP</text>
   <line x1="720" y1="515" x2="720" y2="548" stroke="#7C3AED" stroke-width="1.8" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
-  <text x="734" y="536" class="sans arrow-label">broadcast ↓ · emit / request ↑</text>
+  <text x="734" y="536" class="sans arrow-label">FIFO snapshots ↓ · emit / request ↑</text>
 
   <!-- Module cards -->
   <g filter="url(#card-shadow)">

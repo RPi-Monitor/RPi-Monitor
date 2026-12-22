@@ -1,5 +1,8 @@
 # Roadmap — Rust port of `rpimonitord`
 
+See the [target architecture](target-architecture.md) for the module boundaries,
+runtime contracts and compatibility decisions behind these phases.
+
 ## Principles
 
 - Proceed in incremental phases, with a verifiable result at each step.
@@ -10,15 +13,28 @@
 
 ### 1. Rust skeleton and compatibility foundation
 
-Create the workspace and the `rpimonitord` binary, the CLI and the `-h` and `-V` options. Add the system under test (SUT) selector to the e2e tests and the required Perl reference corpus.
+Create the workspace and the `rpimonitord` binary, the CLI, `-h` and `-V`,
+and the application's file logger with built-in rotation. Add the system under
+test (SUT) selector to the e2e tests and the required Perl reference corpus.
 
-**Expected result:** a minimal Rust binary whose basic CLI behaviour can be compared with Perl's.
+**Expected result:** a minimal Rust binary whose basic CLI behaviour can be
+compared with Perl's and whose normal logging does not require an external
+logger or log rotation service.
 
 ### 2. Configuration loading
 
-Implement the ordered configuration parser: read files and includes, defaults, namespaces and first-appearance indexing. Validate configuration at load time, with an explicit failure (file and line) for unsupported `postprocess` expressions, and wire up `-s`.
+Implement the ordered configuration parser: read files and includes, defaults,
+namespaces and first-appearance indexing. Keep `-s` as the complete effective
+configuration dump, including defaults. Add side-effect-free `--check-config`:
+it must not start modules or create datastore/webroot files, and must return a
+non-zero exit status with file/line diagnostics for invalid configuration.
+Normal startup applies documented defaults with a log, disables invalid source
+entries with a diagnostic, and fails for an invalid or unsupported
+`postprocess` expression.
 
-**Expected result:** a compatible legacy configuration is loaded and validated; `-s` prints the resolved configuration and unsupported entries fail with a located diagnostic.
+**Expected result:** valid legacy configurations load compatibly; `-s` prints
+the resolved configuration, and `--check-config` validates it without runtime
+side effects.
 
 ### 3. Metrics collection
 
@@ -28,7 +44,11 @@ Implement parallel collection with dependencies and timeouts, as well as express
 
 ### 4. Scheduler, state and bus
 
-Implement the scheduler (LCM), the state registry, immutable snapshots and bounded communications.
+Implement the scheduler (LCM), the state registry, immutable snapshots and
+bounded per-module FIFO delivery. A full FIFO rejects the newly arriving
+snapshot for that module while previously queued snapshots continue to drain.
+Keep typed request/reply traffic and alert events on separate paths. Log every
+snapshot drop and summarize repeated identical messages.
 
 **Expected result:** each scheduled cycle produces and publishes a complete snapshot, in configuration order.
 
@@ -50,29 +70,34 @@ Implement the async HTTP server, static and RRD files, bus requests to `status`,
 
 **Expected result:** HTTP routes and their responses are compatible, without going through the Core.
 
-### 8. SNMP and `pass_persist` shim
-
-Implement the NDJSON Unix server, MIB/OID logic, the `-m` option and the `rpimonitord-snmp` binary.
-
-**Expected result:** `PING`, `GET` and `NEXT` requests are compatible with `snmpd`.
-
-### 9. `alerts` module
+### 8. `alerts` module
 
 Implement the state machine, events, alert commands and publication of alert state for `status`.
 
 **Expected result:** alerts meet the timing and legacy behaviour.
 
-### 10. Daemon orchestration
+### 9. Daemon orchestration
 
-Implement daemonize, the PID file, signals and the systemd restart contract.
+Implement daemonize, the PID file, signals and optional service-manager
+integration. The daemon must operate normally without systemd; a service
+manager may supervise restarts after a process crash.
 
-**Expected result:** the service lifecycle is compatible and controlled by the service manager.
+**Expected result:** the service lifecycle is compatible; an external service manager may supervise restarts but is not required for normal operation.
 
-### 11. Interactive mode `-i`
+### 10. Interactive mode `-i`
 
 Implement interactive mode after the daemon has stabilized.
 
 **Expected result:** `-i` mode is compatible and the full e2e suite can serve as the release criterion.
+
+### 11. SNMP and `pass_persist` shim
+
+Implement the NDJSON Unix server, MIB/OID logic, the `-m` option and the
+`rpimonitord-snmp` binary as the final development phase. `snmpd` is an optional
+integration dependency; the rest of the daemon must work without it.
+
+**Expected result:** `PING`, `GET` and `NEXT` requests are compatible with
+`snmpd`.
 
 ## Validation
 

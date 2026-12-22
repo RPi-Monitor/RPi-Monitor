@@ -21,10 +21,11 @@ These rules directly guide development:
 | P5  | **One Tokio runtime for Core and modules**         | The Core owns a single Tokio `multi_thread` runtime; scheduling, collection, module tasks, HTTP/SNMP servers and the bus are async tasks on it. Modules receive the runtime `Handle` and typed `ModuleContext` from the Host API, create no runtime of their own, and expose async trait methods returning boxed futures. Blocking disk/RRD I/O and heavy serialization run on the blocking pool (`spawn_blocking`), never on runtime workers. Shutdown cancels and joins module tasks before the process exits. |
 | P6  | **Process boundaries only when justified**         | `web` and `snmp` are in-process and talk to other modules through the bus/Host API. Only the `pass_persist` shim `rpimonitord-snmp` is external (launched by `snmpd`): it is a client of the NDJSON Unix socket served by `snmp`.                                                                                                                                                                                                                                                                                |
 | P7  | **Single configuration source**                    | Existing `*.conf` files, no migration. Each module owns its namespace (`web.*`, etc.); per-metric keys (`rrd`, `min`, `max`) are passed as opaque attributes.                                                                                                                                                                                                                                                                                                                                                    |
-| P8  | **Controlled loss and restarts**                   | Bounded queues: a lagging module misses snapshots and resumes at the next one; missed intervals are not reconstructed. Alerts publish on state change, send the raise command after `maxalertduration` then every `resendperiod`, and send the cancel command after `cancelvalidation`. All modules subscribe before the first collection cycle and receive the first snapshot.                                                                                                                                  |
+| P8  | **Bounded per-module snapshot FIFOs**               | Each module has a bounded FIFO for `CycleSnapshot` messages. The Core never waits: if a FIFO is full, it drops the new snapshot for that module and leaves already queued snapshots to drain in order. Dropped snapshots are not reconstructed. Every drop is logged with repeated identical messages summarized as `last log repeated x time`. A global capacity has a default and can be overridden per module. Typed request/reply traffic and alert events use separate bus paths. All modules subscribe before the first collection cycle and receive the first snapshot. |
 | P9  | **Observable compatibility**                       | The contract is the `tests/rust-e2e` black-box suite (run against either implementation through a SUT selector) plus a golden corpus captured from the Perl version. Unsupported `postprocess` expressions fail loudly at load time.                                                                                                                                                                                                                                                                             |
-| P10 | **Compiled-in modules, failure containment**       | No dynamic loading and no extension ABI. A module whose startup fails is logged and disabled. The release profile sets `panic = "abort"`: a panic or crash aborts the process, and the service manager (systemd `Restart=on-failure`) restarts it. Accepted cost.                                                                                                                                                                                                                                                |
+| P10 | **Compiled-in modules, failure containment**       | No dynamic loading and no extension ABI. A module whose startup fails is logged and disabled. The release profile sets `panic = "abort"`: a panic or crash aborts the process. A service manager may restart it, but systemd is not required for normal daemon operation.                                                                                                                                                                                                                                                |
 | P11 | **Isolated collection critical path**              | The collection task only collects, merges the results into the current snapshot, and publishes it. No disk/RRD I/O, JSON serialization, or module wait inside it; blocking work is sent to the blocking pool. Publishing is non-blocking; modules run as independent async tasks.                                                                                                                                                                                                                                |
+| P12 | **Self-contained runtime**                         | Collection, web, storage, logging and log rotation work without external runtime services. Logging and rotation are handled by the application; systemd is optional supervision. SNMP is an optional integration with `snmpd`. Build-time Rust crates are allowed.                                                                                                                                                                                                                                                 |
 
 ## 3. Overview
 
@@ -34,8 +35,8 @@ These rules directly guide development:
 
 | Component          | Responsibilities                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Core`             | Owns the single Tokio `multi_thread` runtime; parses config, schedules and collects, keeps the state registry (current value and validity of each metric), instantiates the compiled modules and spawns their tasks, provides the bus and Host API, handles signals and the PID file. Holds no history and never handles HTTP/SNMP requests.                                                     |
-| `Tokio bus`        | Broadcasts the cycle snapshot and alert events, and carries typed requests/replies between modules.                                                                                                                                                                                                                                                                                              |
+| `Core`             | Owns the single Tokio `multi_thread` runtime; parses config, schedules and collects, keeps the state registry (current value and validity of each metric), instantiates the compiled modules and spawns their tasks, provides the bus and Host API, owns file logging and log rotation, and handles signals and the PID file. Holds no history and never handles HTTP/SNMP requests. |
+| `Tokio bus`        | Delivers cycle snapshots through a bounded FIFO per module and carries separate typed requests/replies and alert events between modules.                                                                                                                                                                                                                                                         |
 | `rrd`              | Async task: creates and updates RRD files via `rrrdb` on the blocking pool; writes every configured RRD metric on every snapshot (`value` or `U`), as the Perl version does.                                                                                                                                                                                                                     |
 | `alerts`           | Async task: evaluates rules on every snapshot against current values, holds the state machine (`alertstate`, `currentalertdate`, `maxalertduration`, `lastsendalertdate`, `resendperiod`, `currentcanceldate`, `cancelvalidation`), emits `AlertRaised`/`AlertCleared`/`AlertResent`, and publishes its full alert state on change so `status` can render the `alert` section of `dynamic.json`. |
 | `status`           | Async task: read-only JSON rendering; keeps the latest snapshot from the bus, merges the alert state published by `alerts`, builds `static`, `dynamic`, `all`, `menu`, ... (heavy rendering/files on the blocking pool), answers JSON bus requests, and writes files in `--noserver` unless `--readonly`.                                                                                        |
@@ -69,10 +70,11 @@ what RRD updates, alert evaluation and the JSON/SNMP views rely on.
 
 ```text
 1. Parse CLI and configuration (+ includes, defaults, daemon.user/group)
-2. Instantiate the compiled modules selected by the legacy switches, subscribe them to the bus and spawn their async tasks
-3. Collect static metrics once, run the first dynamic cycle and publish the first snapshot
-4. Start web (:8888 HTTP) and snmp (NDJSON Unix socket) listeners
-5. Start the scheduler loop
+2. Validate configuration; apply documented defaults and report invalid entries
+3. Instantiate the compiled modules selected by the legacy switches, subscribe them to the bus and spawn their async tasks
+4. Collect static metrics once, run the first dynamic cycle and publish the first snapshot
+5. Start web (:8888 HTTP) and, when included, snmp (NDJSON Unix socket) listeners
+6. Start the scheduler loop
 ```
 
 The daemon keeps the privileges it is started with: `daemon.user`/
@@ -127,6 +129,20 @@ signal → stop collection → close listeners, cancel and join module tasks (ti
 
 ## 5. Module contract
 
+### Configuration validation and defaults
+
+- `--check-config` validates the complete configuration and exits without
+  starting modules, opening listeners, or creating datastore/webroot files. It
+  returns a non-zero status for invalid configuration and prints diagnostics.
+- `-s` / `--show` keeps printing the full effective configuration in the
+  legacy `Data::Dumper` shape, including values supplied by defaults.
+- During normal startup, a setting with a documented default falls back to
+  that value and logs the correction. An invalid source entry is disabled with
+  a diagnostic while other sources can continue.
+- An invalid or unsupported `postprocess` expression is a configuration error:
+  report the source file and line and fail startup. Structural file read or
+  parse errors also fail startup.
+
 ### Lifecycle
 
 Modules are compiled in and instantiated only at startup. A Cargo feature
@@ -169,8 +185,8 @@ keep running.
 - Shutdown cancels the module tasks, awaits completion (timeout), then drops
   the module; the process exits next.
 - Panics are not recovered; the release profile uses `panic = "abort"`, so a
-  panic in any module task aborts the process and the service manager restarts
-  it (P10).
+  panic in any module task aborts the process. A service manager may restart it
+  (P10), but is not needed to run the daemon normally.
 
 ### Host API
 
@@ -184,8 +200,13 @@ snapshots they receive.
 
 ### Bus semantics
 
-- Snapshots and alert events are broadcasts on bounded channels; a subscriber
-  that lags skips to the next snapshot (P8).
+- Each module receives snapshots from its own bounded FIFO. The Core uses a
+  non-blocking send; when full, it rejects the newly arriving snapshot for that
+  module and leaves older queued snapshots in place. The queue drains in FIFO
+  order. Drops are logged with repeated identical messages summarized. Queue
+  capacity has a global default and per-module overrides.
+- Alert events and typed request/reply messages use separate bus paths; a full
+  request queue or an expired deadline returns the existing typed error.
 - A request carries a deadline (default `daemon.timeout`, the legacy KPI read
   timeout). If the peer is absent, its queue is full or the deadline expires,
   the caller gets a typed error and degrades without blocking: HTTP answers
@@ -243,9 +264,9 @@ Points to address during development:
   server moves to a separate process connected through the bus bridge.
 - **Failure domain.** Core and modules share one process: a panic (abort) or a
   crash stops collection, RRD and HTTP together. The Perl version's internal
-  parent/child respawn and its "respawning too fast" guard are replaced by the
-  service manager (`Restart=on-failure`, `RestartSec`), which also owns the
-  restart loop around `daemonize`. The PID file keeps its legacy format.
+  parent/child respawn and its "respawning too fast" guard are not required for
+  normal operation. An optional service manager may supervise restart after a
+  crash. The PID file keeps its legacy format.
 - `snmp` creates and cleans up the Unix socket in a protected directory,
   removes a stale socket at startup, and restricts permissions to the shim only.
 
@@ -262,7 +283,8 @@ rpimonitord/                       workspace root, daemon package
 │   │   ├── scheduler.rs           delay, maxinterval, cycle counter
 │   │   ├── collection.rs          parallel collection, dependencies
 │   │   ├── expressions.rs         regex, postprocess, expansion
-│   │   ├── bus.rs                 broadcasts and typed request/reply
+│   │   ├── bus.rs                 per-module snapshot FIFOs and typed request/reply
+│   │   ├── logging.rs             file logging, repeated-message summary, rotation
 │   │   ├── host.rs                Host API impl, module registry and tasks
 │   │   ├── runtime.rs             Tokio runtime, blocking pool, shutdown
 │   │   └── state.rs               state registry, CycleSnapshot builder
@@ -302,14 +324,17 @@ runtime. Nothing is loaded at runtime.
 
 ## 8. Phasing
 
-1. Skeleton: workspace, CLI, ordered configuration parser, `-s`, `-h`, `-V`; SUT selector in the e2e harness.
-2. Core: parallel collection, expressions, scheduler (LCM), bus.
-3. Module framework: `Module` trait and `api` module, Cargo features, task spawning/cancellation, startup instantiation and selection by the legacy switches, shutdown, startup-failure isolation tests, light build without `snmp`.
-4. `status`/`JSON` and `rrd` modules (with the external `rrrdb` crate and `COUNTER`).
-5. NDJSON Unix socket server in `snmp` + `pass_persist` shim.
-6. `alerts` module.
-7. Orchestrator: daemonize, PID file, signals, systemd restart contract.
-8. Interactive mode `-i` last.
+1. Skeleton and logging: workspace, CLI, `-h`, `-V`, built-in file logging and rotation, and the SUT selector in the e2e harness.
+2. Configuration: ordered parser, includes, defaults, `-s`, and side-effect-free `--check-config` with located validation errors.
+3. Core collection: parallel sources, dependencies, expressions, and timeouts.
+4. Scheduler and state: LCM scheduling, current metric state, complete immutable snapshots, and bounded module FIFOs.
+5. Module framework: `Module` trait and `api` module, Cargo features, task startup/cancellation, legacy module selection, failure containment, and light build without `snmp`.
+6. `status`/JSON and `rrd` modules, including `COUNTER` support in the external `rrrdb` build dependency.
+7. `alerts` module and alert state publication.
+8. `web` module, including path protection, HTTP routes, and `503` degradation.
+9. Daemon orchestration: daemonize, PID file, signals, and optional service-manager integration.
+10. Interactive mode `-i`.
+11. SNMP: NDJSON Unix socket server and `pass_persist` shim, last.
 
 Each phase is validated against the subset of `tests/rust-e2e` covering the
 behaviour it adds, run against the Rust binary through the SUT selector; the
