@@ -6,7 +6,26 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const BINARY_RELATIVE_PATH: &str = "src/usr/bin/rpimonitord";
+const PERL_BINARY_RELATIVE_PATH: &str = "src/usr/bin/rpimonitord";
+const RUST_BINARY_RELATIVE_PATH: &str = "target/debug/rpimonitord";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sut {
+    Perl,
+    Rust,
+}
+
+impl Sut {
+    fn from_environment() -> Self {
+        match env::var("RPIMONITOR_E2E_SUT") {
+            Ok(value) if value == "rust" => Self::Rust,
+            Ok(value) if value == "perl" => Self::Perl,
+            Ok(value) => panic!("unsupported RPIMONITOR_E2E_SUT value: {value:?}"),
+            Err(env::VarError::NotPresent) => Self::Perl,
+            Err(error) => panic!("invalid RPIMONITOR_E2E_SUT: {error}"),
+        }
+    }
+}
 
 /// Resolve the repository root from this standalone Cargo package.
 pub fn repository_root() -> PathBuf {
@@ -17,9 +36,12 @@ pub fn repository_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Absolute path to the rpimonitord executable.
+/// Absolute path to the rpimonitord executable selected for the test run.
 pub fn binary_path() -> PathBuf {
-    repository_root().join(BINARY_RELATIVE_PATH)
+    match Sut::from_environment() {
+        Sut::Perl => repository_root().join(PERL_BINARY_RELATIVE_PATH),
+        Sut::Rust => repository_root().join(RUST_BINARY_RELATIVE_PATH),
+    }
 }
 
 /// A temporary directory removed when the value is dropped.
