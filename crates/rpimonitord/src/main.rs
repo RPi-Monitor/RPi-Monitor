@@ -51,7 +51,9 @@ fn main() {
     }
 
     if args.iter().any(|arg| matches!(arg.as_str(), "-V" | "--Version" | "-Version")) {
-        eprintln!("{} version {}", std::env::args().next().unwrap_or_else(|| "rpimonitord".to_string()), VERSION);
+        let executable = std::env::current_exe()
+            .unwrap_or_else(|_| std::path::PathBuf::from("rpimonitord"));
+        eprintln!("{} version {}", executable.display(), VERSION);
         return;
     }
 
