@@ -16,3 +16,17 @@ _Avoid_: poll, sampling tick
 The complete current view of the configured KPIs associated with one
 collection cycle.
 _Avoid_: partial batch
+
+**Raw value**:
+The value extracted from a source by its regex before any post-processing,
+kept as the string the extraction produced.
+
+**Post-processed value**:
+The value of a KPI produced by the post-process DAG from Raw values, or equal
+to the Raw value unchanged when no `postprocess` formula is configured.
+Downstream modules consume it as the KPI's value.
+
+**Post-process DAG**:
+The dependency graph built at startup from the configured `postprocess`
+expressions. Nodes are KPIs and edges are inter-KPI references; missing keys
+and cycles are configuration errors.

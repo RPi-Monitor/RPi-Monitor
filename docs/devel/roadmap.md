@@ -30,25 +30,32 @@ it must not start modules or create datastore/webroot files, and must return a
 non-zero exit status with file/line diagnostics for invalid configuration.
 Normal startup applies documented defaults with a log, disables invalid source
 entries with a diagnostic, and fails for an invalid or unsupported
-`postprocess` expression.
+`postprocess` expression, a missing referenced key, or a dependency cycle.
 
 **Expected result:** valid legacy configurations load compatibly; `-s` prints
 the resolved configuration, and `--check-config` validates it without runtime
 side effects.
 
-### 3. Metrics collection
+### 3. Metrics collection and post-processing
 
-Implement parallel collection with dependencies and timeouts, as well as expressions (supported regex and `postprocess`), from the loaded configuration.
+Implement parallel collection with dependencies and timeouts, regex extraction
+into Raw values, and the mandatory `postprocess` module: build and validate the
+DAG from configuration, evaluate the legacy-compatible and additive expression
+subset (including `n-1`), apply carry-forward/default semantics, and produce
+Raw and PostProcessed values.
 
-**Expected result:** due sources are evaluated in the correct order and produce raw and numeric values usable for the cycles.
+**Expected result:** due sources are evaluated in the correct order and produce
+Raw and PostProcessed values usable for the cycles; missing keys, cycles and
+unsupported expressions fail at load with file and line.
 
 ### 4. Scheduler, state and bus
 
-Implement the scheduler (LCM), the state registry, immutable snapshots and
-bounded per-module FIFO delivery. A full FIFO rejects the newly arriving
-snapshot for that module while previously queued snapshots continue to drain.
-Keep typed request/reply traffic and alert events on separate paths. Log every
-snapshot drop and summarize repeated identical messages.
+Implement the scheduler (LCM), the raw state registry, immutable snapshots and
+bounded FIFO delivery (Core → `postprocess` raw snapshots and `postprocess` →
+consumer modules). A full FIFO rejects the newly arriving snapshot while
+previously queued snapshots continue to drain. Keep typed request/reply traffic
+and alert events on separate paths. Log every snapshot drop and summarize
+repeated identical messages.
 
 **Expected result:** each scheduled cycle produces and publishes a complete snapshot, in configuration order.
 
