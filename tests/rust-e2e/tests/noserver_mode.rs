@@ -107,8 +107,7 @@ fn occupied_web_server_port_reports_startup_error() {
     fs::create_dir_all(&webroot).expect("create webroot");
     fs::create_dir_all(datastore.join("stat")).expect("create datastore stat directory");
 
-    let listener =
-        TcpListener::bind(("127.0.0.1", 0)).expect("reserve occupied loopback port");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("reserve occupied loopback port");
     let port = listener
         .local_addr()
         .expect("read occupied loopback port")
@@ -213,7 +212,9 @@ fn runtime_extraction_handles_multiple_capture_groups_and_postprocessing() {
         ),
     );
     let pid_file = directory.path().join("rpimonitor-multiple-groups.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
     let output = run(
         &[
             OsString::from("-c"),
@@ -515,8 +516,11 @@ fn runtime_extraction_reads_flat_files_and_uses_last_matching_line() {
     fs::create_dir_all(datastore.join("stat")).expect("create RRD stat directory");
 
     let source_file = directory.path().join("metric.txt");
-    fs::write(&source_file, "no metric here\nvalue=11\nstill no metric\nvalue=29\n")
-        .expect("write flat-file source");
+    fs::write(
+        &source_file,
+        "no metric here\nvalue=11\nstill no metric\nvalue=29\n",
+    )
+    .expect("write flat-file source");
 
     let config = write_config(
         directory.path(),
@@ -625,7 +629,6 @@ fn read_only_no_server_mode_does_not_write_json_files() {
     );
 }
 
-
 #[test]
 fn runtime_timeout_kills_slow_source_and_continues_processing() {
     let directory = TempDir::new("rpimonitor-e2e-noserver-timeout");
@@ -671,18 +674,13 @@ fn runtime_timeout_kills_slow_source_and_continues_processing() {
         String::from_utf8_lossy(&output.stderr)
     );
     let data = fs::read_to_string(&dynamic_json).expect("read generated dynamic.json");
-    assert_json_scalar(
-        &data,
-        "healthy_metric",
-        "37",
-    );
+    assert_json_scalar(&data, "healthy_metric", "37");
 
     assert!(
         daemon.stop_and_wait(Duration::from_secs(5)),
         "daemon processes did not stop after SIGTERM"
     );
 }
-
 
 #[test]
 fn readonly_web_server_serves_static_and_dynamic_json_over_http() {
@@ -765,7 +763,8 @@ fn readonly_web_server_serves_static_and_dynamic_json_over_http() {
 
     let dynamic_response = get("/dynamic.json", port);
     assert!(
-        dynamic_response.starts_with("HTTP/1.1 200") || dynamic_response.starts_with("HTTP/1.0 200"),
+        dynamic_response.starts_with("HTTP/1.1 200")
+            || dynamic_response.starts_with("HTTP/1.0 200"),
         "dynamic.json should return HTTP 200; response={dynamic_response:?}"
     );
     assert!(
@@ -778,7 +777,6 @@ fn readonly_web_server_serves_static_and_dynamic_json_over_http() {
         "daemon processes did not stop after SIGTERM"
     );
 }
-
 
 #[test]
 fn readonly_web_server_rejects_unknown_http_path() {
@@ -803,7 +801,9 @@ fn readonly_web_server_rejects_unknown_http_path() {
         ),
     );
     let pid_file = directory.path().join("rpimonitor-http-404.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
     let output = run(
         &[
             OsString::from("-c"),
@@ -826,12 +826,18 @@ fn readonly_web_server_rejects_unknown_http_path() {
         loop {
             match TcpStream::connect(("127.0.0.1", port)) {
                 Ok(mut stream) => {
-                    stream.set_read_timeout(Some(Duration::from_secs(2)))
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
                         .expect("set HTTP read timeout");
-                    write!(stream, "GET /not-a-real-endpoint HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
-                        .expect("write HTTP request");
+                    write!(
+                        stream,
+                        "GET /not-a-real-endpoint HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"
+                    )
+                    .expect("write HTTP request");
                     let mut response = String::new();
-                    stream.read_to_string(&mut response).expect("read HTTP response");
+                    stream
+                        .read_to_string(&mut response)
+                        .expect("read HTTP response");
                     break response;
                 }
                 Err(error) if Instant::now() < deadline => {
@@ -852,7 +858,6 @@ fn readonly_web_server_rejects_unknown_http_path() {
         "daemon processes did not stop after SIGTERM"
     );
 }
-
 
 #[test]
 fn web_server_serves_existing_static_files_from_webroot() {
@@ -891,7 +896,9 @@ fn web_server_serves_existing_static_files_from_webroot() {
         ),
     );
     let pid_file = directory.path().join("rpimonitor-http-file.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
     let output = run(
         &[
             OsString::from("-c"),
@@ -914,12 +921,15 @@ fn web_server_serves_existing_static_files_from_webroot() {
         loop {
             match TcpStream::connect(("127.0.0.1", port)) {
                 Ok(mut stream) => {
-                    stream.set_read_timeout(Some(Duration::from_secs(2)))
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
                         .expect("set HTTP read timeout");
                     write!(stream, "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
                         .expect("write HTTP request");
                     let mut response = Vec::new();
-                    stream.read_to_end(&mut response).expect("read HTTP response");
+                    stream
+                        .read_to_end(&mut response)
+                        .expect("read HTTP response");
                     return response;
                 }
                 Err(error) if Instant::now() < deadline => {
@@ -951,7 +961,9 @@ fn web_server_serves_existing_static_files_from_webroot() {
         "existing favicon should return HTTP 200; response={favicon_text:?}"
     );
     assert!(
-        favicon_response.windows(marker.len()).any(|window| window == marker),
+        favicon_response
+            .windows(marker.len())
+            .any(|window| window == marker),
         "HTTP response should contain the fixture file bytes; response={favicon_text:?}"
     );
 

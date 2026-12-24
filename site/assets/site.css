@@ -547,6 +547,10 @@ button:focus-visible,
   background: #a6d4b5;
 }
 
+.phase-rail--interactive .phase-seg.is-complete .phase-bar {
+  background: #6ba982;
+}
+
 .phase-rail--interactive .phase-seg.is-current .phase-bar {
   position: relative;
   height: 10px;

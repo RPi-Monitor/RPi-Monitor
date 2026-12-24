@@ -79,7 +79,11 @@ fn wait_for_file(path: &std::path::Path, timeout: Duration) -> bool {
     path.exists()
 }
 
-fn wait_for_file_content(path: &std::path::Path, needle: &str, timeout: Duration) -> Option<String> {
+fn wait_for_file_content(
+    path: &std::path::Path,
+    needle: &str,
+    timeout: Duration,
+) -> Option<String> {
     let deadline = Instant::now() + timeout;
     loop {
         if let Ok(content) = fs::read_to_string(path) {
@@ -138,9 +142,15 @@ fn background_mode_creates_pid_file_with_valid_content() {
     let dir = TempDir::new("rpimonitor-e2e-daemon-pid");
     setup_dirs(dir.path());
 
-    let config = write_config(dir.path(), "daemon-pid.conf", &minimal_noserver_config(dir.path(), None));
+    let config = write_config(
+        dir.path(),
+        "daemon-pid.conf",
+        &minimal_noserver_config(dir.path(), None),
+    );
     let pid_file = dir.path().join("rpimonitor.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     let output = run(
         &[
@@ -165,7 +175,10 @@ fn background_mode_creates_pid_file_with_valid_content() {
     );
 
     let pids = read_pids(&pid_file);
-    assert!(!pids.is_empty(), "PID file should contain at least one valid PID");
+    assert!(
+        !pids.is_empty(),
+        "PID file should contain at least one valid PID"
+    );
     assert!(
         pids.iter().all(|&p| p > 0),
         "all entries in PID file should be positive integers; got: {:?}",
@@ -201,11 +214,7 @@ fn background_mode_reports_invalid_pid_file_path() {
         dir.path(),
     );
 
-    let content = wait_for_file_content(
-        &log_file,
-        "Could not open",
-        Duration::from_secs(5),
-    );
+    let content = wait_for_file_content(&log_file, "Could not open", Duration::from_secs(5));
     assert!(
         content.is_some(),
         "invalid PID path should be reported through the daemon logfile; \
@@ -232,9 +241,15 @@ fn daemonized_process_has_different_pid_than_test_process() {
     let dir = TempDir::new("rpimonitor-e2e-daemon-detach");
     setup_dirs(dir.path());
 
-    let config = write_config(dir.path(), "daemon-detach.conf", &minimal_noserver_config(dir.path(), None));
+    let config = write_config(
+        dir.path(),
+        "daemon-detach.conf",
+        &minimal_noserver_config(dir.path(), None),
+    );
     let pid_file = dir.path().join("rpimonitor-detach.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     run(
         &[
@@ -275,9 +290,15 @@ fn daemon_terminates_gracefully_on_sigterm() {
     let dir = TempDir::new("rpimonitor-e2e-daemon-sigterm");
     setup_dirs(dir.path());
 
-    let config = write_config(dir.path(), "daemon-sigterm.conf", &minimal_noserver_config(dir.path(), None));
+    let config = write_config(
+        dir.path(),
+        "daemon-sigterm.conf",
+        &minimal_noserver_config(dir.path(), None),
+    );
     let pid_file = dir.path().join("rpimonitor-sigterm.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     run(
         &[
@@ -313,9 +334,15 @@ fn daemon_terminates_gracefully_on_sigint() {
     let dir = TempDir::new("rpimonitor-e2e-daemon-sigint");
     setup_dirs(dir.path());
 
-    let config = write_config(dir.path(), "daemon-sigint.conf", &minimal_noserver_config(dir.path(), None));
+    let config = write_config(
+        dir.path(),
+        "daemon-sigint.conf",
+        &minimal_noserver_config(dir.path(), None),
+    );
     let pid_file = dir.path().join("rpimonitor-sigint.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     run(
         &[
@@ -364,7 +391,10 @@ fn daemon_terminates_gracefully_on_sigint() {
     };
     // Prevent drop from re-sending TERM
     drop(daemon);
-    assert!(all_gone, "daemon did not terminate gracefully within 8 s after SIGINT");
+    assert!(
+        all_gone,
+        "daemon did not terminate gracefully within 8 s after SIGINT"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -378,7 +408,11 @@ fn show_mode_with_background_flag_does_not_create_pid_file() {
     let dir = TempDir::new("rpimonitor-e2e-daemon-show-pid");
     setup_dirs(dir.path());
 
-    let config = write_config(dir.path(), "daemon-show.conf", &minimal_noserver_config(dir.path(), None));
+    let config = write_config(
+        dir.path(),
+        "daemon-show.conf",
+        &minimal_noserver_config(dir.path(), None),
+    );
     let pid_file = dir.path().join("rpimonitor-show.pid");
 
     let output = run(
@@ -423,7 +457,9 @@ fn sigusr1_increments_loglevel_and_logs_new_level() {
     let config_content = minimal_noserver_config(dir.path(), Some(&log_file));
     let config = write_config(dir.path(), "sigusr1.conf", &config_content);
     let pid_file = dir.path().join("rpimonitor-sigusr1.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     run(
         &[
@@ -474,7 +510,9 @@ fn sigusr2_decrements_loglevel_and_logs_new_level() {
     let config_content = minimal_noserver_config(dir.path(), Some(&log_file));
     let config = write_config(dir.path(), "sigusr2.conf", &config_content);
     let pid_file = dir.path().join("rpimonitor-sigusr2.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     // -v sets loglevel=1 so that SIGUSR2 has a truthy branch to decrement
     run(

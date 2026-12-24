@@ -1,7 +1,15 @@
+#![forbid(unsafe_code)]
+
 const VERSION: &str = "{DEVELOPMENT}";
 
+// Temporary exception approved for this PR until configuration loading is
+// wired into the binary in #476.
+#[allow(dead_code)]
+mod config;
+
 fn help() {
-    eprintln!(r#"NAME
+    eprintln!(
+        r#"NAME
   rpimonitord
 
 USAGE
@@ -39,20 +47,27 @@ RAW DATA ACCESS
     static.json:    Static information extracted at startup
     dynamic.json:   Current values of dynamic information extracted
     menu.json:      Description of menus when multiple pages are configured
-"#);
+"#
+    );
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    if args.iter().any(|arg| matches!(arg.as_str(), "-h" | "--help" | "-help")) {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "-h" | "--help" | "-help"))
+    {
         help();
         return;
     }
 
-    if args.iter().any(|arg| matches!(arg.as_str(), "-V" | "--Version" | "-Version")) {
-        let executable = std::env::current_exe()
-            .unwrap_or_else(|_| std::path::PathBuf::from("rpimonitord"));
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "-V" | "--Version" | "-Version"))
+    {
+        let executable =
+            std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("rpimonitord"));
         eprintln!("{} version {}", executable.display(), VERSION);
         return;
     }

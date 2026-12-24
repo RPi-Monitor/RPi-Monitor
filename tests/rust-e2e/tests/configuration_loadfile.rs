@@ -30,14 +30,21 @@ fn dotted_keys_sharing_an_index_are_grouped_into_one_entry() {
         "dynamic.1.name=load\ndynamic.1.source=/proc/loadavg\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
-    assert!(output.contains("'name' => 'load'"), "name missing from loaded entry: {output}");
-    assert!(output.contains("'source' => '/proc/loadavg'"), "source missing from loaded entry: {output}");
-    assert_eq!(output.matches("'name' => 'load'").count(), 1, "same index should produce one entry: {output}");
+    assert!(
+        output.contains("'name' => 'load'"),
+        "name missing from loaded entry: {output}"
+    );
+    assert!(
+        output.contains("'source' => '/proc/loadavg'"),
+        "source missing from loaded entry: {output}"
+    );
+    assert_eq!(
+        output.matches("'name' => 'load'").count(),
+        1,
+        "same index should produce one entry: {output}"
+    );
 }
 
 #[test]
@@ -54,9 +61,16 @@ fn reusing_an_index_in_a_second_file_appends_instead_of_overwriting() {
         ],
     );
 
-    let first_position = output.find("'name' => 'first'").expect("first entry missing");
-    let second_position = output.find("'name' => 'second'").expect("second entry missing");
-    assert!(first_position < second_position, "second file should append another entry: {output}");
+    let first_position = output
+        .find("'name' => 'first'")
+        .expect("first entry missing");
+    let second_position = output
+        .find("'name' => 'second'")
+        .expect("second entry missing");
+    assert!(
+        first_position < second_position,
+        "second file should append another entry: {output}"
+    );
 }
 
 #[test]
@@ -68,10 +82,7 @@ fn indexed_configuration_entries_are_kept_in_order() {
         "web.status.1.title=First Status\nweb.status.2.title=Second Status\nweb.status.3.title=Third Status\ndynamic.1.name=cpu_usage\ndynamic.2.name=memory_usage\ndynamic.3.name=disk_usage\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
     let expected = [
         "'title' => 'First Status'",
@@ -82,13 +93,25 @@ fn indexed_configuration_entries_are_kept_in_order() {
         "'name' => 'disk_usage'",
     ];
     for entry in expected {
-        assert!(output.contains(entry), "missing indexed entry {entry:?}: {output}");
+        assert!(
+            output.contains(entry),
+            "missing indexed entry {entry:?}: {output}"
+        );
     }
 
-    let first = output.find("'title' => 'First Status'").expect("first status missing");
-    let second = output.find("'title' => 'Second Status'").expect("second status missing");
-    let third = output.find("'title' => 'Third Status'").expect("third status missing");
-    assert!(first < second && second < third, "indexed status entries are out of order: {output}");
+    let first = output
+        .find("'title' => 'First Status'")
+        .expect("first status missing");
+    let second = output
+        .find("'title' => 'Second Status'")
+        .expect("second status missing");
+    let third = output
+        .find("'title' => 'Third Status'")
+        .expect("third status missing");
+    assert!(
+        first < second && second < third,
+        "indexed status entries are out of order: {output}"
+    );
 }
 
 #[test]
@@ -100,12 +123,11 @@ fn menu_uses_default_labels_when_status_and_statistics_titles_are_missing() {
         "web.status.1.content=Status details\nweb.statistics.1.content=Statistics details\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
-    let menu_start = output.find("'menu' => {").expect("menu should be generated");
+    let menu_start = output
+        .find("'menu' => {")
+        .expect("menu should be generated");
     let menu = &output[menu_start..];
     assert!(
         menu.contains("'Status'"),
@@ -126,10 +148,7 @@ fn nested_indexed_status_content_is_preserved_in_order() {
         "web.status.1.title=System Status\nweb.status.1.content.1=First detail\nweb.status.1.content.2=Second detail\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
     let first = output
         .find("'First detail'")
@@ -152,10 +171,7 @@ fn nested_numeric_configuration_keys_build_nested_arrays() {
         "web.status.1.content.1.1=First detail\nweb.status.1.content.1.2=Second detail\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
     let first = output
         .find("'First detail'")
@@ -182,10 +198,7 @@ fn dynamic_rrd_declarations_are_preserved_in_loaded_configuration() {
         "dynamic.1.name=cpu_usage\ndynamic.1.source=/proc/loadavg\ndynamic.1.rrd=GAUGE\ndynamic.2.name=memory_usage\ndynamic.2.source=/proc/meminfo\ndynamic.2.rrd=COUNTER\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
     assert!(
         output.contains("'rrd' => 'GAUGE'"),
@@ -215,10 +228,7 @@ fn missing_configuration_file_reports_an_error() {
     let directory = TempDir::new("rpimonitor-loadfile-missing");
     let missing = directory.path().join("missing.conf");
     let output = run(
-        &[
-            OsString::from("-c"),
-            missing.clone().into_os_string(),
-        ],
+        &[OsString::from("-c"), missing.clone().into_os_string()],
         directory.path(),
     );
 
@@ -276,10 +286,7 @@ fn nested_status_fields_and_dynamic_regex_are_preserved() {
         "web.status.1.title=System Status\nweb.status.1.content=CPU: %cpu.0.percent%%\nweb.status.2.title=Network Status\nweb.status.2.content=IP: %network.0.ip%\ndynamic.1.name=cpu_usage\ndynamic.1.source=cat /proc/loadavg\ndynamic.1.regexp=(\\S+)\\s+(\\S+)\\s+(\\S+)\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
     for expected in [
         "'title' => 'System Status'",
@@ -306,10 +313,7 @@ fn equals_signs_inside_values_are_not_treated_as_key_separators() {
         "dynamic.1.name=conditional\ndynamic.1.source=printf 0\ndynamic.1.postprocess=$1==0?1:2\nweb.page.pagetitle=Monitor=Status\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
     for expected in [
         "'name' => 'conditional'",
@@ -332,10 +336,7 @@ fn dynamic_intervals_set_maxinterval_and_missing_intervals_use_default() {
         "daemon.defaultinterval=4\ndynamic.1.name=two_seconds\ndynamic.1.source=/bin/echo 2\ndynamic.1.regexp=(\\d+)\ndynamic.1.interval=2\ndynamic.2.name=three_seconds\ndynamic.2.source=/bin/echo 3\ndynamic.2.regexp=(\\d+)\ndynamic.2.interval=3\ndynamic.3.name=default_interval\ndynamic.3.source=/bin/echo 4\ndynamic.3.regexp=(\\d+)\n",
     );
 
-    let output = show_configuration(
-        &directory,
-        &[config.to_str().expect("UTF-8 config path")],
-    );
+    let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
     assert!(
         output.contains("'maxinterval' => 6"),

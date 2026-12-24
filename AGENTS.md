@@ -1,5 +1,13 @@
 # Agent guidance
 
+## Mandatory context
+
+- Before any modification, read `GLOSSARY.md`, the applicable ADRs in
+  `docs/adr/`, `CODING_STANDARDS.md` and `docs/testing-strategy.md`.
+- Before writing tests, read `docs/testing-strategy.md`.
+- Keep `docs/devel/target-architecture.md` as the consolidated target design
+  and `docs/devel/roadmap.md` as the development phase plan.
+
 ## Agent skills
 
 ### Design and delivery workflow
@@ -10,18 +18,70 @@
   Issues as described in `docs/agents/issue-tracker.md`.
 - Apply the `rust-port` label to every new spec and implementation ticket from
   this workflow. Do not alter unrelated existing issues.
+- Handle one issue at a time, in dependency order; do not start a blocked
+  issue.
+- An audit recommendation is not an order to modify code: verify the finding,
+  present the options and ask for a decision when the point is debatable or out
+  of scope.
 - Use `/tdd` at agreed public behavior seams and `/code-review` before closing
   implementation work.
 
+### Pull requests and website progress
+
+- Never merge a pull request yourself. Leave every merge to the user, even when
+  checks pass. Agents may create branches, commit, push and open or update PRs,
+  but must leave them open.
+- Never push directly to `main` or rewrite shared branches.
+- Work on a dedicated branch with a `feat/`, `fix/`, `docs/` or `chore/`
+  prefix.
+- Keep Rust port progress visible on the website. When a feature completes a
+  roadmap phase or starts the next one, update `site/index.html` and related
+  `site/assets/` as part of the same feature branch.
+- Put website progress updates in a dedicated commit on the feature branch,
+  separate from code commits. Do not open a separate branch or PR solely for
+  website progress unless the user asks.
+- Validate website changes with `make -C docs html`, `bash site/build.sh`, and
+  `git diff --check`.
+
+### Commits
+
+- One atomic commit per logical unit, without mixing unrelated changes.
+- A commit carries a single logical unit: a refactor mixes neither style
+  cleanup nor external link remapping. Review fixes follow in the same commit
+  or in a separate `fix:` commit.
+- A design change or architecture decision outside the scope of an issue
+  requires explicit user agreement; record the decision as an ADR following the
+  process below.
+
 ### Domain language and decisions
 
-- Read `GLOSSARY.md` and relevant records in `docs/adr/` before design or
-  implementation work.
 - Use the glossary's canonical terms in plans, specs, tickets and tests.
-- Keep `docs/devel/target-architecture.md` as the consolidated target design
-  and `docs/devel/roadmap.md` as the development phase plan.
 - Record a decision as an ADR only when it is hard to reverse, surprising
   without context, and the result of a real trade-off.
+- Validate an ADR in two distinct steps before writing it:
+  1. Present the decision in plain language: problem, options compared, chosen
+     option, why, consequences and risks, rejected alternative. The user must be
+     able to form an opinion before deciding.
+  2. Present the full ADR text for validation before any write to `docs/adr/`.
+     Agreement on the principle is not validation of the text.
+- Store one decision per file in `docs/adr/NNNN-short-title.md`, with a 4-digit
+  number that is never renumbered.
+
+### Language
+
+- Interaction with the user: French.
+- Code, code comments, error messages, steering documents (`AGENTS.md`,
+  instructions) and reference documentation (`README.md`, `docs/`,
+  `GLOSSARY.md`, `CODING_STANDARDS.md`): English.
+
+### Code, tests and validation
+
+- Coding rules are defined in `CODING_STANDARDS.md`; test and validation rules
+  in `docs/testing-strategy.md`.
+- Follow the layers, interfaces, conventions and test practices already present
+  in the repository.
+- Documentation and tests in the same commit say the same thing: a guarantee
+  written in `docs/` is verified by a test in that commit.
 
 ### Issue safety
 
