@@ -130,7 +130,7 @@ button:focus-visible,
   margin-top: auto;
 }
 
-/* Support link and ad placeholder */
+/* Support link and ad unit */
 .kofi-link {
   display: flex;
   align-items: center;
@@ -185,27 +185,6 @@ button:focus-visible,
   border-radius: 3px;
   padding: 1px 4px;
   font-size: 9px;
-}
-
-.ad-preview {
-  margin: 15px 0 12px;
-  background: #eff3ef;
-  border-radius: 8px;
-  min-height: 95px;
-  display: grid;
-  place-items: center;
-  text-align: center;
-  padding: 12px;
-  color: #65756b;
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.ad-preview b {
-  display: block;
-  color: #33483c;
-  font-size: 12px;
-  margin-bottom: 3px;
 }
 
 .ad-support {
@@ -841,11 +820,6 @@ button:focus-visible,
   .mobile-ad .ad-card {
     background: white;
     min-height: 140px;
-  }
-
-  .mobile-ad .ad-preview {
-    min-height: 65px;
-    margin: 10px 0;
   }
 
   .rust-journal-card {

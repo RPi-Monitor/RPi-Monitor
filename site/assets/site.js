@@ -95,32 +95,24 @@
   }
 
   /*
-   * Ad slots keep their labelled placeholder until AdSense details are added.
-   * Once an <ins class="adsbygoogle"> is present, AdSense reports its outcome
-   * through data-ad-status. If the ad is unfilled or fails to render (for
-   * example because a blocker prevented the script from running), replace the
-   * placeholder with the support message. Ads themselves are never closable.
+   * AdSense reports each ad's outcome through data-ad-status. If the ad is
+   * unfilled or fails to render (for example because a blocker prevented the
+   * script from running), show the support message. Ads themselves are never
+   * closable.
    */
   document.querySelectorAll('[data-ad-card]').forEach((card) => {
     const ad = card.querySelector('ins.adsbygoogle');
     const support = card.querySelector('[data-ad-support]');
-    const placeholder = card.querySelector('[data-ad-placeholder]');
 
     if (!ad || !support) {
       return;
     }
 
     const showSupport = () => {
-      if (placeholder) {
-        placeholder.hidden = true;
-      }
       support.hidden = false;
     };
 
     const showAd = () => {
-      if (placeholder) {
-        placeholder.hidden = true;
-      }
       support.hidden = true;
     };
 
