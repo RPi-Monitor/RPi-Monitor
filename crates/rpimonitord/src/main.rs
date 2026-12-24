@@ -2,6 +2,8 @@
 
 const VERSION: &str = "{DEVELOPMENT}";
 
+// Temporary exception approved for this PR until configuration loading is
+// wired into the binary in #476.
 #[allow(dead_code)]
 mod config;
 
