@@ -13,6 +13,21 @@
 - Use `/tdd` at agreed public behavior seams and `/code-review` before closing
   implementation work.
 
+### Pull requests and website progress
+
+- Never merge a pull request yourself. Leave every merge to the user, even when
+  checks pass. Agents may create branches, commit, push and open or update PRs,
+  but must leave them open.
+- Never push directly to `main` or rewrite shared branches.
+- Keep Rust port progress visible on the website. When a feature completes a
+  roadmap phase or starts the next one, update `site/index.html` and related
+  `site/assets/` as part of the same feature branch.
+- Put website progress updates in a dedicated commit on the feature branch,
+  separate from code commits. Do not open a separate branch or PR solely for
+  website progress unless the user asks.
+- Validate website changes with `make -C docs html`, `bash site/build.sh`, and
+  `git diff --check`.
+
 ### Domain language and decisions
 
 - Read `GLOSSARY.md` and relevant records in `docs/adr/` before design or
