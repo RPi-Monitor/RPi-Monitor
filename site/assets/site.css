@@ -54,7 +54,7 @@ button:focus-visible,
 .shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 246px minmax(0, 1fr);
+  grid-template-columns: 270px minmax(0, 1fr);
 }
 
 /* Sidebar */
