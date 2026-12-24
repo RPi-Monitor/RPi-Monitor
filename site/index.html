@@ -96,16 +96,16 @@
 
       <article class="rust-journal-card">
         <div class="rust-journal-copy">
-          <span class="tag rust-tag">Rust port · Phase 1 of 11 · In progress</span>
+          <span class="tag rust-tag">Rust port · Phase 2 of 11 · In progress</span>
           <h3>Rebuilding rpimonitord in Rust</h3>
           <p>A modular monolith developed step by step, with observable parity checked against the Perl implementation through the shared black-box e2e suite.</p>
           <p style="margin-top:15px"><a class="text-link" href="https://github.com/RPi-Monitor/RPi-Monitor/issues?q=is%3Aissue+label%3Arust-port" target="_blank" rel="noopener">Follow the Rust port on GitHub ↗</a></p>
         </div>
         <div class="rust-journal-progress" role="group" aria-label="Rust port roadmap progress">
-          <div class="progress-head"><span>Roadmap · 11 phases</span><strong>Phase <span id="phase-number" class="phase-number">1</span> <span>/ 11</span></strong></div>
+          <div class="progress-head"><span>Roadmap · 11 phases</span><strong>Phase <span id="phase-number" class="phase-number">2</span> <span>/ 11</span></strong></div>
           <div class="phase-rail phase-rail--interactive" role="list" aria-label="Roadmap phases. Hover or focus a phase to show its details.">
-            <span class="phase-seg is-current is-active" role="listitem" tabindex="0" data-phase="1" data-status="In progress" data-title="Skeleton &amp; compatibility foundation" data-summary="The Rust workspace, CLI foundation and shared Perl/Rust e2e selector have landed. Logging and rotation remain in phase 1." aria-label="Phase 1 — Skeleton and compatibility foundation, in progress"><span class="phase-bar"></span></span>
-            <span class="phase-seg" role="listitem" tabindex="0" data-phase="2" data-status="Planned" data-title="Configuration loading" data-summary="Ordered configuration parsing with includes, defaults and namespaces, plus the effective -s dump and side-effect-free --check-config with file and line diagnostics." aria-label="Phase 2 — Configuration loading, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg is-complete" role="listitem" tabindex="0" data-phase="1" data-status="Complete" data-title="Skeleton &amp; compatibility foundation" data-summary="The Rust workspace, CLI foundation and shared Perl/Rust e2e selector are complete." aria-label="Phase 1 — Skeleton and compatibility foundation, complete"><span class="phase-bar"></span></span>
+            <span class="phase-seg is-current is-active" role="listitem" tabindex="0" data-phase="2" data-status="In progress" data-title="Configuration loading" data-summary="Ordered configuration loading is underway: the format-independent tree and legacy .conf loader are landing, followed by defaults, the effective dump and strict validation." aria-label="Phase 2 — Configuration loading, in progress"><span class="phase-bar"></span></span>
             <span class="phase-seg" role="listitem" tabindex="0" data-phase="3" data-status="Planned" data-title="KPI collection &amp; post-processing" data-summary="Parallel source collection with dependencies and timeouts, regex extraction into Raw values and the mandatory post-process DAG with legacy-compatible expressions." aria-label="Phase 3 — KPI collection and post-processing, planned"><span class="phase-bar"></span></span>
             <span class="phase-seg" role="listitem" tabindex="0" data-phase="4" data-status="Planned" data-title="Scheduler, state &amp; bus" data-summary="LCM scheduling, immutable cycle snapshots, bounded per-module FIFOs, and separate typed request/reply and alert-event paths." aria-label="Phase 4 — Scheduler, state and bus, planned"><span class="phase-bar"></span></span>
             <span class="phase-seg" role="listitem" tabindex="0" data-phase="5" data-status="Planned" data-title="Module framework" data-summary="The Module trait, ModuleContext and Host API, Cargo features, legacy option selection, failure isolation and clean task shutdown." aria-label="Phase 5 — Module framework, planned"><span class="phase-bar"></span></span>
@@ -121,8 +121,8 @@
             <span class="phase-dot" id="phase-dot" aria-hidden="true"></span>
             <div>
               <span class="phase-status" id="phase-status">In progress</span>
-              <b id="phase-title">Phase 1 — Skeleton &amp; compatibility foundation</b>
-              <small id="phase-summary">The Rust workspace, CLI foundation and shared Perl/Rust e2e selector have landed. Logging and rotation remain in phase 1.</small>
+              <b id="phase-title">Phase 2 — Configuration loading</b>
+              <small id="phase-summary">Ordered configuration loading is underway: the format-independent tree and legacy .conf loader are landing, followed by defaults, the effective dump and strict validation.</small>
             </div>
           </div>
         </div>
