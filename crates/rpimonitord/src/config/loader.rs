@@ -438,6 +438,8 @@ fn ensure_child_container(
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
+    // Pre-check the parent to report the conflicting slot with loader context;
+    // `Tree::ensure_container` repeats the check for callers outside the loader.
     if !tree.is_map(parent) {
         return Err(shape_conflict(
             format!("key '{}'", key),

@@ -84,8 +84,8 @@ impl NodeClass {
 
     pub fn accepts(self, kind: ContainerKind) -> bool {
         matches!(
-            (self, kind),
-            (Self::Map, ContainerKind::Map) | (Self::Array, ContainerKind::Array)
+            (self, kind.shape()),
+            (Self::Map, NodeShape::Map) | (Self::Array, NodeShape::Array)
         )
     }
 
@@ -109,11 +109,15 @@ impl ContainerKind {
         }
     }
 
+    pub fn shape(self) -> NodeShape {
+        match self {
+            Self::Map => NodeShape::Map,
+            Self::Array => NodeShape::Array,
+        }
+    }
+
     fn matches(self, shape: NodeShape) -> bool {
-        matches!(
-            (self, shape),
-            (Self::Map, NodeShape::Map) | (Self::Array, NodeShape::Array)
-        )
+        self.shape() == shape
     }
 
     fn alloc(self, tree: &mut Tree, origin: Option<Loc>) -> NodeId {
@@ -138,17 +142,6 @@ pub enum NodeView<'a> {
     Array(&'a [Option<NodeId>]),
     Scalar(ScalarView<'a>),
     Undef,
-}
-
-impl NodeView<'_> {
-    pub fn shape(self) -> NodeShape {
-        match self {
-            Self::Map(_) => NodeShape::Map,
-            Self::Array(_) => NodeShape::Array,
-            Self::Scalar(_) => NodeShape::Scalar,
-            Self::Undef => NodeShape::Undef,
-        }
-    }
 }
 
 /// Address of a child slot in a map or array.
@@ -291,14 +284,14 @@ impl Tree {
     }
 
     pub fn node_class(&self, id: NodeId) -> Option<NodeClass> {
-        Some(match &self.node(id)?.kind {
-            NodeKind::Map(_) => NodeClass::Map,
-            NodeKind::Array(_) => NodeClass::Array,
-            NodeKind::Undef => NodeClass::Undef,
-            NodeKind::Scalar(scalar) if is_legacy_falsy_text(&scalar.text) => {
-                NodeClass::FalsyScalar
-            }
-            NodeKind::Scalar(_) => NodeClass::TruthyScalar,
+        Some(match self.shape(id)? {
+            NodeShape::Map => NodeClass::Map,
+            NodeShape::Array => NodeClass::Array,
+            NodeShape::Undef => NodeClass::Undef,
+            NodeShape::Scalar => match self.legacy_truthiness(id)? {
+                Truthiness::Falsy => NodeClass::FalsyScalar,
+                Truthiness::Truthy => NodeClass::TruthyScalar,
+            },
         })
     }
 
@@ -517,7 +510,9 @@ impl Tree {
 
     /// Return the map child of `kind`, creating it when absent.
     ///
-    /// An existing child of another shape is preserved and yields `None`.
+    /// Unlike [`Tree::ensure_container`], resolution preserves any existing
+    /// child of another shape for validation instead of replacing legacy-falsy
+    /// scalars, and yields `None` for it.
     pub fn ensure_child_container(
         &mut self,
         parent: NodeId,
@@ -775,16 +770,16 @@ mod tests {
         let origin = Some(Loc::new("test.conf", 4));
 
         let map_slot = ChildSlot::map_key(root, "daemon");
-        assert_eq!(
-            tree.ensure_container(&map_slot, ContainerKind::Map, origin.clone()),
-            Ok(ContainerPreparation::Ready(1))
-        );
-        let daemon = match tree.ensure_container(&map_slot, ContainerKind::Map, None) {
+        let daemon = match tree.ensure_container(&map_slot, ContainerKind::Map, origin.clone()) {
             Ok(ContainerPreparation::Ready(id)) => id,
             other => panic!("unexpected preparation: {:?}", other),
         };
         assert_eq!(tree.slot_get(&map_slot), Some(daemon));
         assert_eq!(tree.origin(daemon), origin.as_ref());
+        assert_eq!(
+            tree.ensure_container(&map_slot, ContainerKind::Map, None),
+            Ok(ContainerPreparation::Ready(daemon))
+        );
 
         let falsy = tree.alloc_scalar("0", ScalarDisplay::Text, origin.clone());
         tree.map_insert(daemon, "falsy", falsy).unwrap();
@@ -828,6 +823,18 @@ mod tests {
             Ok(ContainerPreparation::Conflict(NodeClass::Array))
         );
         assert_eq!(tree.map_get(daemon, "array"), Some(array));
+
+        let items = tree.alloc_array(None);
+        let falsy_item = tree.alloc_scalar("", ScalarDisplay::Text, None);
+        tree.array_push(items, falsy_item).unwrap();
+        let item_slot = ChildSlot::array_index(items, 0);
+        let item_map = match tree.ensure_container(&item_slot, ContainerKind::Map, None) {
+            Ok(ContainerPreparation::Ready(id)) => id,
+            other => panic!("unexpected preparation: {:?}", other),
+        };
+        assert_ne!(item_map, falsy_item);
+        assert!(tree.is_map(item_map));
+        assert_eq!(tree.array_get(items, 0), Some(item_map));
     }
 
     #[test]
