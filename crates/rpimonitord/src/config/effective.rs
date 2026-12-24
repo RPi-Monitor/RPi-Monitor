@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use super::is_legacy_falsy_text;
 use super::tree::{NodeId, NodeKind, ScalarDisplay, Tree};
 
 const DAEMON_DEFAULTS: [(&str, &str, ScalarDisplay); 14] = [
@@ -114,24 +115,24 @@ pub fn resolve(mut tree: Tree, context: &ResolveContext) -> Tree {
         ScalarDisplay::Text,
     );
 
-    if let Some(daemon) = ensure_map_child(&mut tree, root, "daemon") {
+    if let Some(daemon) = ensure_child(&mut tree, root, "daemon", ChildKind::Map) {
         apply_defaults(&mut tree, daemon, &DAEMON_DEFAULTS);
         resolve_identity(&mut tree, daemon, &context.accounts);
     }
 
-    if let Some(snmp) = ensure_map_child(&mut tree, root, "snmpagent") {
+    if let Some(snmp) = ensure_child(&mut tree, root, "snmpagent", ChildKind::Map) {
         apply_defaults(&mut tree, snmp, &SNMP_DEFAULTS);
     }
 
-    if let Some(web) = ensure_map_child(&mut tree, root, "web") {
-        if let Some(page) = ensure_map_child(&mut tree, web, "page") {
+    if let Some(web) = ensure_child(&mut tree, root, "web", ChildKind::Map) {
+        if let Some(page) = ensure_child(&mut tree, web, "page", ChildKind::Map) {
             for (key, value) in PAGE_DEFAULTS {
                 apply_scalar_default(&mut tree, page, key, value, ScalarDisplay::Text);
             }
         }
-        let status = ensure_array_child(&mut tree, web, "status");
-        let statistics = ensure_array_child(&mut tree, web, "statistics");
-        let addons = ensure_array_child(&mut tree, web, "addons");
+        let status = ensure_child(&mut tree, web, "status", ChildKind::Array);
+        let statistics = ensure_child(&mut tree, web, "statistics", ChildKind::Array);
+        let addons = ensure_child(&mut tree, web, "addons", ChildKind::Array);
         build_menu(&mut tree, web, status, statistics, addons);
     }
 
@@ -143,7 +144,26 @@ pub fn resolve(mut tree: Tree, context: &ResolveContext) -> Tree {
 
 fn insert_scalar(tree: &mut Tree, map: NodeId, key: &str, text: &str, display: ScalarDisplay) {
     let value = tree.alloc_scalar(text.to_string(), display, None);
-    let _ = tree.map_insert(map, key, value);
+    insert_map_value(tree, map, key, value);
+}
+
+fn insert_map_value(tree: &mut Tree, map: NodeId, key: &str, value: NodeId) {
+    // Invariant: callers pass the root or nodes checked by `ensure_child`, so
+    // every mutation targets a map node that exists in the same tree.
+    let result = tree.map_insert(map, key, value);
+    debug_assert!(
+        result.is_ok(),
+        "resolved configuration map {map} must accept key '{key}'"
+    );
+}
+
+fn set_array_value(tree: &mut Tree, array: NodeId, index: usize, value: NodeId) {
+    // Invariant: callers pass arrays obtained from the same tree.
+    let result = tree.array_set(array, index, value);
+    debug_assert!(
+        result.is_ok(),
+        "resolved configuration array {array} must accept index {index}"
+    );
 }
 
 fn apply_defaults(tree: &mut Tree, map: NodeId, defaults: &[(&str, &str, ScalarDisplay)]) {
@@ -170,30 +190,40 @@ fn apply_scalar_default(
 fn is_falsy_node(tree: &Tree, id: NodeId) -> bool {
     match tree.node(id).map(|node| &node.kind) {
         Some(NodeKind::Undef) => true,
-        Some(NodeKind::Scalar(scalar)) => scalar.text.is_empty() || scalar.text == "0",
+        Some(NodeKind::Scalar(scalar)) => is_legacy_falsy_text(&scalar.text),
         Some(NodeKind::Map(_)) | Some(NodeKind::Array(_)) | None => false,
     }
 }
 
-fn ensure_map_child(tree: &mut Tree, parent: NodeId, key: &str) -> Option<NodeId> {
-    match tree.map_get(parent, key) {
-        Some(id) if tree.is_map(id) => Some(id),
-        Some(_) => None,
-        None => {
-            let id = tree.alloc_map(None);
-            let _ = tree.map_insert(parent, key, id);
-            Some(id)
+#[derive(Clone, Copy)]
+enum ChildKind {
+    Map,
+    Array,
+}
+
+impl ChildKind {
+    fn matches(self, tree: &Tree, id: NodeId) -> bool {
+        match self {
+            Self::Map => tree.is_map(id),
+            Self::Array => tree.is_array(id),
+        }
+    }
+
+    fn alloc(self, tree: &mut Tree) -> NodeId {
+        match self {
+            Self::Map => tree.alloc_map(None),
+            Self::Array => tree.alloc_array(None),
         }
     }
 }
 
-fn ensure_array_child(tree: &mut Tree, parent: NodeId, key: &str) -> Option<NodeId> {
+fn ensure_child(tree: &mut Tree, parent: NodeId, key: &str, kind: ChildKind) -> Option<NodeId> {
     match tree.map_get(parent, key) {
-        Some(id) if tree.is_array(id) => Some(id),
+        Some(id) if kind.matches(tree, id) => Some(id),
         Some(_) => None,
         None => {
-            let id = tree.alloc_array(None);
-            let _ = tree.map_insert(parent, key, id);
+            let id = kind.alloc(tree);
+            insert_map_value(tree, parent, key, id);
             Some(id)
         }
     }
@@ -244,23 +274,19 @@ fn menu_labels(tree: &Tree, array: Option<NodeId>, fallback: Option<&str>) -> Ve
 fn truthy_scalar_text(tree: &Tree, map: NodeId, key: &str) -> Option<String> {
     let id = tree.map_get(map, key)?;
     let text = tree.scalar_text(id)?;
-    if text.is_empty() || text == "0" {
-        None
-    } else {
-        Some(text.to_string())
-    }
+    (!is_legacy_falsy_text(text)).then(|| text.to_string())
 }
 
 fn append_menu_label(tree: &mut Tree, web: NodeId, category: &str, label: &str) {
-    let Some(menu) = ensure_map_child(tree, web, "menu") else {
+    let Some(menu) = ensure_child(tree, web, "menu", ChildKind::Map) else {
         return;
     };
-    let Some(array) = ensure_array_child(tree, menu, category) else {
+    let Some(array) = ensure_child(tree, menu, category, ChildKind::Array) else {
         return;
     };
     let index = tree.array_items(array).map_or(0, <[Option<NodeId>]>::len);
     let value = tree.alloc_scalar(label.to_string(), ScalarDisplay::Text, None);
-    let _ = tree.array_set(array, index, value);
+    set_array_value(tree, array, index, value);
 }
 
 fn resolve_dynamics(tree: &mut Tree, root: NodeId) {
@@ -275,31 +301,7 @@ fn resolve_dynamics(tree: &mut Tree, root: NodeId) {
         }
     };
 
-    let mut max_interval: u128 = 1;
-    if let Some(dynamic) = ensure_array_child(tree, root, "dynamic") {
-        let len = tree.array_items(dynamic).map_or(0, <[Option<NodeId>]>::len);
-        for index in 0..len {
-            let Some(entry) = tree.array_get(dynamic, index) else {
-                continue;
-            };
-            if !tree.is_map(entry) {
-                continue;
-            }
-            resolve_dynamic_interval(tree, entry, &default_interval.0, default_interval.1);
-            let interval = tree
-                .map_get(entry, "interval")
-                .and_then(|id| tree.scalar_text(id))
-                .and_then(|text| text.parse::<i64>().ok());
-            if let Some(interval) = interval {
-                let interval = interval.max(0) as u128;
-                if interval > max_interval {
-                    if let Some(next) = least_common_multiple(max_interval, interval) {
-                        max_interval = next;
-                    }
-                }
-            }
-        }
-    }
+    let max_interval = resolve_dynamic_intervals(tree, root, &default_interval);
     insert_scalar(
         tree,
         root,
@@ -307,6 +309,40 @@ fn resolve_dynamics(tree: &mut Tree, root: NodeId) {
         &max_interval.to_string(),
         ScalarDisplay::Number,
     );
+}
+
+fn resolve_dynamic_intervals(
+    tree: &mut Tree,
+    root: NodeId,
+    default_interval: &(String, ScalarDisplay),
+) -> u128 {
+    let mut max_interval: u128 = 1;
+    let Some(dynamic) = ensure_child(tree, root, "dynamic", ChildKind::Array) else {
+        return max_interval;
+    };
+    let len = tree.array_items(dynamic).map_or(0, <[Option<NodeId>]>::len);
+    for index in 0..len {
+        let Some(entry) = tree.array_get(dynamic, index) else {
+            continue;
+        };
+        if !tree.is_map(entry) {
+            continue;
+        }
+        resolve_dynamic_interval(tree, entry, &default_interval.0, default_interval.1);
+        let interval = tree
+            .map_get(entry, "interval")
+            .and_then(|id| tree.scalar_text(id))
+            .and_then(|text| text.parse::<i64>().ok());
+        if let Some(interval) = interval {
+            let interval = interval.max(0) as u128;
+            if interval > max_interval {
+                if let Some(next) = least_common_multiple(max_interval, interval) {
+                    max_interval = next;
+                }
+            }
+        }
+    }
+    max_interval
 }
 
 fn resolve_dynamic_interval(
@@ -339,10 +375,12 @@ fn resolve_dynamic_interval(
     if scalar.display == ScalarDisplay::Number || canonical_integer(&scalar.text).is_none() {
         return;
     }
+    // Legacy numeric comparison marks canonical integers as numeric for the
+    // dumper while preserving non-canonical text such as "04" as quoted.
     let text = scalar.text.clone();
     let origin = tree.node(id).and_then(|node| node.origin.clone());
     let replacement = tree.alloc_scalar(text, ScalarDisplay::Number, origin);
-    let _ = tree.map_insert(entry, "interval", replacement);
+    insert_map_value(tree, entry, "interval", replacement);
 }
 
 fn canonical_integer(text: &str) -> Option<i64> {
@@ -381,11 +419,11 @@ fn resolve_rrd_index(tree: &mut Tree, root: NodeId) {
     } else {
         let array = tree.alloc_array(None);
         for (index, (_, entry)) in entries.into_iter().enumerate() {
-            let _ = tree.array_set(array, index, entry);
+            set_array_value(tree, array, index, entry);
         }
         array
     };
-    let _ = tree.map_insert(root, "rrd", value);
+    insert_map_value(tree, root, "rrd", value);
 }
 
 fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId)> {
@@ -419,24 +457,28 @@ fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId)> {
 fn is_truthy_node(tree: &Tree, id: NodeId) -> bool {
     match tree.node(id).map(|node| &node.kind) {
         Some(NodeKind::Undef) | None => false,
-        Some(NodeKind::Scalar(scalar)) => !scalar.text.is_empty() && scalar.text != "0",
+        Some(NodeKind::Scalar(scalar)) => !is_legacy_falsy_text(&scalar.text),
         Some(NodeKind::Map(_)) | Some(NodeKind::Array(_)) => true,
     }
 }
 
 fn resolve_identity(tree: &mut Tree, daemon: NodeId, accounts: &Accounts) {
-    let uid = tree
-        .map_get(daemon, "user")
-        .and_then(|id| tree.scalar_text(id))
-        .and_then(|user| accounts.uid(user))
-        .unwrap_or(1000);
-    let gid = tree
-        .map_get(daemon, "group")
-        .and_then(|id| tree.scalar_text(id))
-        .and_then(|group| accounts.gid(group))
-        .unwrap_or(1000);
+    let uid = resolve_account_id(tree, daemon, "user", |user| accounts.uid(user));
+    let gid = resolve_account_id(tree, daemon, "group", |group| accounts.gid(group));
     insert_scalar(tree, daemon, "uid", &uid.to_string(), ScalarDisplay::Number);
     insert_scalar(tree, daemon, "gid", &gid.to_string(), ScalarDisplay::Number);
+}
+
+fn resolve_account_id(
+    tree: &Tree,
+    daemon: NodeId,
+    field: &str,
+    lookup: impl FnOnce(&str) -> Option<u32>,
+) -> u32 {
+    tree.map_get(daemon, field)
+        .and_then(|id| tree.scalar_text(id))
+        .and_then(lookup)
+        .unwrap_or(1000)
 }
 
 #[cfg(test)]
@@ -568,6 +610,8 @@ mod tests {
         );
         put_scalar(&mut tree, daemon, "webroot", "0", ScalarDisplay::Text, None);
         put_scalar(&mut tree, daemon, "logfile", "0", ScalarDisplay::Text, None);
+        let undef = tree.alloc_undef(None);
+        tree.map_insert(daemon, "sharedmemkey", undef).unwrap();
         put_scalar(&mut tree, daemon, "uid", "77", ScalarDisplay::Number, None);
         let snmp = put_map(&mut tree, root, "snmpagent");
         put_scalar(
@@ -646,6 +690,10 @@ mod tests {
         assert_eq!(
             row(&tree, daemon, "logfile"),
             ("/dev/null".to_string(), ScalarDisplay::Text)
+        );
+        assert_eq!(
+            row(&tree, daemon, "sharedmemkey"),
+            ("20130906".to_string(), ScalarDisplay::Number)
         );
         assert_eq!(
             row(&tree, daemon, "uid"),
@@ -867,6 +915,8 @@ mod tests {
             "explicit",
             "leading_zero",
             "invalid",
+            "already_numeric",
+            "container",
         ];
         for name in names {
             let entry = push_map(&mut tree, dynamic);
@@ -919,6 +969,15 @@ mod tests {
             ScalarDisplay::Text,
             None,
         );
+        put_scalar(
+            &mut tree,
+            entries[6],
+            "interval",
+            "2",
+            ScalarDisplay::Number,
+            None,
+        );
+        let container_interval = put_array(&mut tree, entries[7], "interval");
 
         let resolved = resolve(tree, &ResolveContext::new("version"));
         let dynamic = resolved.map_get(resolved.root(), "dynamic").unwrap();
@@ -953,8 +1012,69 @@ mod tests {
             ("abc".to_string(), ScalarDisplay::Text)
         );
         assert_eq!(
+            row(&resolved, entries[6], "interval"),
+            ("2".to_string(), ScalarDisplay::Number)
+        );
+        assert_eq!(
+            resolved.map_get(entries[7], "interval"),
+            Some(container_interval)
+        );
+        assert_eq!(
             row(&resolved, resolved.root(), "maxinterval"),
             ("4".to_string(), ScalarDisplay::Number)
+        );
+    }
+
+    #[test]
+    fn wrong_kind_containers_are_preserved_without_repair() {
+        let mut tree = Tree::new();
+        let root = tree.root();
+        let daemon = put_map(&mut tree, root, "daemon");
+        let port = put_array(&mut tree, daemon, "port");
+        let snmpagent = put_scalar(
+            &mut tree,
+            root,
+            "snmpagent",
+            "invalid",
+            ScalarDisplay::Text,
+            None,
+        );
+        let dynamic = put_scalar(
+            &mut tree,
+            root,
+            "dynamic",
+            "invalid",
+            ScalarDisplay::Text,
+            None,
+        );
+        let web = put_map(&mut tree, root, "web");
+        let page = put_scalar(&mut tree, web, "page", "invalid", ScalarDisplay::Text, None);
+        let status = put_scalar(
+            &mut tree,
+            web,
+            "status",
+            "invalid",
+            ScalarDisplay::Text,
+            None,
+        );
+
+        let resolved = resolve(tree, &ResolveContext::new("version"));
+        let root = resolved.root();
+        let daemon = map_field(&resolved, root, "daemon");
+        assert_eq!(resolved.map_get(root, "snmpagent"), Some(snmpagent));
+        assert_eq!(resolved.scalar_text(snmpagent), Some("invalid"));
+        assert_eq!(resolved.map_get(root, "dynamic"), Some(dynamic));
+        assert_eq!(resolved.scalar_text(dynamic), Some("invalid"));
+        assert_eq!(resolved.map_get(daemon, "port"), Some(port));
+        assert!(resolved.is_array(port));
+        assert_eq!(resolved.map_get(root, "web"), Some(web));
+        assert_eq!(resolved.map_get(web, "page"), Some(page));
+        assert_eq!(resolved.scalar_text(page), Some("invalid"));
+        assert_eq!(resolved.map_get(web, "status"), Some(status));
+        assert_eq!(resolved.scalar_text(status), Some("invalid"));
+        assert_eq!(
+            row(&resolved, root, "maxinterval"),
+            ("1".to_string(), ScalarDisplay::Number)
         );
     }
 

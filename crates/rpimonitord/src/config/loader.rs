@@ -3,6 +3,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use super::is_legacy_falsy_text;
 use super::tree::{Loc, NodeId, NodeKind, ScalarDisplay, Tree, TreeError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -645,17 +646,13 @@ fn update_counter_tree(
     Ok(())
 }
 
-fn is_falsy_text(text: &str) -> bool {
-    text.is_empty() || text == "0"
-}
-
 fn slot_class(tree: &Tree, id: NodeId) -> Result<SlotClass, TreeError> {
     let node = tree.node(id).ok_or(TreeError::InvalidNode(id))?;
     Ok(match &node.kind {
         NodeKind::Map(_) => SlotClass::Map,
         NodeKind::Array(_) => SlotClass::Array,
         NodeKind::Undef => SlotClass::Undef,
-        NodeKind::Scalar(scalar) if is_falsy_text(&scalar.text) => SlotClass::FalsyScalar,
+        NodeKind::Scalar(scalar) if is_legacy_falsy_text(&scalar.text) => SlotClass::FalsyScalar,
         NodeKind::Scalar(_) => SlotClass::TruthyScalar,
     })
 }
