@@ -129,7 +129,7 @@
     window.setTimeout(() => {
       if (ad.dataset.adStatus === 'filled') {
         showAd();
-      } else if (ad.getBoundingClientRect().height === 0) {
+      } else if (ad.dataset.adStatus === 'unfilled' || !ad.querySelector('iframe')) {
         showSupport();
       }
     }, 4000);
