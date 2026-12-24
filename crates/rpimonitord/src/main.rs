@@ -1,5 +1,8 @@
 const VERSION: &str = "{DEVELOPMENT}";
 
+#[allow(dead_code)]
+mod config;
+
 fn help() {
     eprintln!(r#"NAME
   rpimonitord
