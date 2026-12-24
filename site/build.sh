@@ -21,6 +21,7 @@ rm -rf "${output_dir}"
 mkdir -p "${output_dir}/manual"
 
 cp "${repo_root}/site/index.html" "${output_dir}/index.html"
+cp "${repo_root}/site/ads.txt" "${output_dir}/ads.txt"
 cp -R "${repo_root}/site/assets" "${output_dir}/assets"
 cp -R "${manual_dir}/." "${output_dir}/manual/"
 touch "${output_dir}/.nojekyll"
