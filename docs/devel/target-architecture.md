@@ -209,6 +209,9 @@ signal → stop collection → close listeners, cancel and join module tasks (ti
 - During normal startup, a setting with a documented default falls back to
   that value and logs the correction. An invalid source entry is disabled with
   a diagnostic while other sources can continue.
+- The effective configuration is accompanied by a resolution report recording
+  each applied default or derived field value with its field path, previous
+  value or absence, applied value and available provenance.
 - An invalid or unsupported `postprocess` expression, a missing referenced key,
   or a dependency cycle is a configuration error: report the source file and
   line and fail startup. Legacy postprocess syntax and the documented

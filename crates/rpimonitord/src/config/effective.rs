@@ -1,6 +1,9 @@
 use std::collections::HashMap;
+use std::fmt;
 
-use super::tree::{ContainerKind, NodeId, ScalarDisplay, Tree, Truthiness};
+use super::tree::{
+    ContainerKind, Loc, NodeId, NodeShape, NodeView, ScalarDisplay, Tree, Truthiness,
+};
 
 const DAEMON_DEFAULTS: [(&str, &str, ScalarDisplay); 14] = [
     ("user", "pi", ScalarDisplay::Text),
@@ -97,48 +100,191 @@ impl ResolveContext {
     }
 }
 
+/// Owned scalar snapshot recorded in a [`ResolutionReport`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScalarValue {
+    pub text: String,
+    pub display: ScalarDisplay,
+}
+
+/// Dot-separated configuration field path, using one-based array indices as in
+/// legacy configuration keys.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FieldPath {
+    text: String,
+}
+
+impl FieldPath {
+    fn field(key: &str) -> Self {
+        Self {
+            text: key.to_string(),
+        }
+    }
+
+    fn child(&self, key: &str) -> Self {
+        let mut text = self.text.clone();
+        if !text.is_empty() {
+            text.push('.');
+        }
+        text.push_str(key);
+        Self { text }
+    }
+
+    fn index(&self, one_based: usize) -> Self {
+        self.child(&one_based.to_string())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
+impl fmt::Display for FieldPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+/// Reason why resolution recorded a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResolutionKind {
+    /// A documented default replaced an absent or legacy-falsy value.
+    Default,
+    /// A value derived from other settings or runtime inputs.
+    Derived,
+}
+
+/// Value recorded before or after resolving a field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResolutionValue {
+    Scalar(ScalarValue),
+    Undef,
+    /// Container shape only: resolution does not retain a copy of the raw tree.
+    Container(NodeShape),
+    /// Ordered references to configured entries, used by the root `rrd` index.
+    References(Vec<FieldPath>),
+}
+
+/// One correction recorded while producing an effective configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolutionEntry {
+    pub kind: ResolutionKind,
+    pub path: FieldPath,
+    /// Value present before resolution; `None` means the field was absent.
+    pub previous: Option<ResolutionValue>,
+    pub applied: ResolutionValue,
+    /// Source location of the previous value when known.
+    pub origin: Option<Loc>,
+}
+
+/// Ordered record of the documented default values and derived field values
+/// applied by [`resolve`].
+///
+/// Structural containers created to hold defaults are implicit in field paths
+/// and are not listed separately; derived menu entries and the `rrd` index are
+/// recorded as values.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResolutionReport {
+    entries: Vec<ResolutionEntry>,
+}
+
+impl ResolutionReport {
+    pub fn entries(&self) -> &[ResolutionEntry] {
+        &self.entries
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn record(&mut self, entry: ResolutionEntry) {
+        self.entries.push(entry);
+    }
+}
+
+/// Result of resolving a loaded configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectiveConfiguration {
+    pub tree: Tree,
+    pub report: ResolutionReport,
+}
+
 /// Apply legacy defaults and derived fields to a merged configuration tree.
 ///
 /// Defaults only replace absent or legacy-falsy scalar values (`""` and `"0"`).
 /// Other invalid values are preserved for the strict checker. Account lookups
 /// and the version string come from `context`, so this function performs no
 /// I/O and produces no output.
-pub fn resolve(mut tree: Tree, context: &ResolveContext) -> Tree {
+pub fn resolve(mut tree: Tree, context: &ResolveContext) -> EffectiveConfiguration {
     let root = tree.root();
+    let mut report = ResolutionReport::default();
 
-    insert_scalar(
+    record_map_scalar(
         &mut tree,
         root,
         "version",
-        &context.version,
-        ScalarDisplay::Text,
+        FieldPath::field("version"),
+        ResolutionKind::Derived,
+        ScalarValue {
+            text: context.version.clone(),
+            display: ScalarDisplay::Text,
+        },
+        &mut report,
     );
 
     if let Some(daemon) = ensure_child(&mut tree, root, "daemon", ContainerKind::Map) {
-        apply_defaults(&mut tree, daemon, &DAEMON_DEFAULTS);
-        resolve_identity(&mut tree, daemon, &context.accounts);
+        let daemon_path = FieldPath::field("daemon");
+        apply_defaults(
+            &mut tree,
+            daemon,
+            &daemon_path,
+            &DAEMON_DEFAULTS,
+            &mut report,
+        );
+        resolve_identity(
+            &mut tree,
+            daemon,
+            &daemon_path,
+            &context.accounts,
+            &mut report,
+        );
     }
 
     if let Some(snmp) = ensure_child(&mut tree, root, "snmpagent", ContainerKind::Map) {
-        apply_defaults(&mut tree, snmp, &SNMP_DEFAULTS);
+        apply_defaults(
+            &mut tree,
+            snmp,
+            &FieldPath::field("snmpagent"),
+            &SNMP_DEFAULTS,
+            &mut report,
+        );
     }
 
     if let Some(web) = ensure_child(&mut tree, root, "web", ContainerKind::Map) {
         if let Some(page) = ensure_child(&mut tree, web, "page", ContainerKind::Map) {
+            let page_path = FieldPath::field("web").child("page");
             for (key, value) in PAGE_DEFAULTS {
-                apply_scalar_default(&mut tree, page, key, value, ScalarDisplay::Text);
+                apply_scalar_default(
+                    &mut tree,
+                    page,
+                    &page_path,
+                    key,
+                    value,
+                    ScalarDisplay::Text,
+                    &mut report,
+                );
             }
         }
         let status = ensure_child(&mut tree, web, "status", ContainerKind::Array);
         let statistics = ensure_child(&mut tree, web, "statistics", ContainerKind::Array);
         let addons = ensure_child(&mut tree, web, "addons", ContainerKind::Array);
-        build_menu(&mut tree, web, status, statistics, addons);
+        build_menu(&mut tree, web, status, statistics, addons, &mut report);
     }
 
-    resolve_dynamics(&mut tree, root);
-    resolve_rrd_index(&mut tree, root);
+    resolve_dynamics(&mut tree, root, &mut report);
+    resolve_rrd_index(&mut tree, root, &mut report);
 
-    tree
+    EffectiveConfiguration { tree, report }
 }
 
 fn insert_scalar(tree: &mut Tree, map: NodeId, key: &str, text: &str, display: ScalarDisplay) {
@@ -165,25 +311,87 @@ fn set_array_value(tree: &mut Tree, array: NodeId, index: usize, value: NodeId) 
     );
 }
 
-fn apply_defaults(tree: &mut Tree, map: NodeId, defaults: &[(&str, &str, ScalarDisplay)]) {
+fn snapshot_node(tree: &Tree, id: NodeId) -> Option<ResolutionValue> {
+    Some(match tree.view(id)? {
+        NodeView::Scalar(scalar) => ResolutionValue::Scalar(ScalarValue {
+            text: scalar.text.to_string(),
+            display: scalar.display,
+        }),
+        NodeView::Undef => ResolutionValue::Undef,
+        NodeView::Map(_) => ResolutionValue::Container(NodeShape::Map),
+        NodeView::Array(_) => ResolutionValue::Container(NodeShape::Array),
+    })
+}
+
+fn capture_map_field(
+    tree: &Tree,
+    map: NodeId,
+    key: &str,
+) -> (Option<ResolutionValue>, Option<Loc>) {
+    let Some(id) = tree.map_get(map, key) else {
+        return (None, None);
+    };
+    (snapshot_node(tree, id), tree.origin(id).cloned())
+}
+
+fn record_map_scalar(
+    tree: &mut Tree,
+    map: NodeId,
+    key: &str,
+    path: FieldPath,
+    kind: ResolutionKind,
+    value: ScalarValue,
+    report: &mut ResolutionReport,
+) {
+    let (previous, origin) = capture_map_field(tree, map, key);
+    insert_scalar(tree, map, key, &value.text, value.display);
+    report.record(ResolutionEntry {
+        kind,
+        path,
+        previous,
+        applied: ResolutionValue::Scalar(value),
+        origin,
+    });
+}
+
+fn apply_defaults(
+    tree: &mut Tree,
+    map: NodeId,
+    base_path: &FieldPath,
+    defaults: &[(&str, &str, ScalarDisplay)],
+    report: &mut ResolutionReport,
+) {
     for &(key, value, display) in defaults {
-        apply_scalar_default(tree, map, key, value, display);
+        apply_scalar_default(tree, map, base_path, key, value, display, report);
     }
 }
 
 fn apply_scalar_default(
     tree: &mut Tree,
     map: NodeId,
+    base_path: &FieldPath,
     key: &str,
     value: &str,
     display: ScalarDisplay,
+    report: &mut ResolutionReport,
 ) {
     if let Some(existing) = tree.map_get(map, key) {
         if !is_falsy_node(tree, existing) {
             return;
         }
     }
-    insert_scalar(tree, map, key, value, display);
+    record_map_scalar(
+        tree,
+        map,
+        key,
+        base_path.child(key),
+        ResolutionKind::Default,
+        ScalarValue {
+            text: value.to_string(),
+            display,
+        },
+        report,
+    );
 }
 
 fn is_falsy_node(tree: &Tree, id: NodeId) -> bool {
@@ -207,19 +415,20 @@ fn build_menu(
     status: Option<NodeId>,
     statistics: Option<NodeId>,
     addons: Option<NodeId>,
+    report: &mut ResolutionReport,
 ) {
     let status_labels = menu_labels(tree, status, Some("Status"));
     let statistics_labels = menu_labels(tree, statistics, Some("Statistics"));
     let addon_labels = menu_labels(tree, addons, None);
 
     for label in status_labels {
-        append_menu_label(tree, web, "status", &label);
+        append_menu_label(tree, web, "status", &label, report);
     }
     for label in statistics_labels {
-        append_menu_label(tree, web, "statistics", &label);
+        append_menu_label(tree, web, "statistics", &label, report);
     }
     for label in addon_labels {
-        append_menu_label(tree, web, "addons", &label);
+        append_menu_label(tree, web, "addons", &label, report);
     }
 }
 
@@ -251,7 +460,13 @@ fn truthy_scalar_text(tree: &Tree, map: NodeId, key: &str) -> Option<String> {
     tree.scalar_text(id).map(str::to_string)
 }
 
-fn append_menu_label(tree: &mut Tree, web: NodeId, category: &str, label: &str) {
+fn append_menu_label(
+    tree: &mut Tree,
+    web: NodeId,
+    category: &str,
+    label: &str,
+    report: &mut ResolutionReport,
+) {
     let Some(menu) = ensure_child(tree, web, "menu", ContainerKind::Map) else {
         return;
     };
@@ -261,40 +476,66 @@ fn append_menu_label(tree: &mut Tree, web: NodeId, category: &str, label: &str) 
     let index = tree.array_len(array).unwrap_or(0);
     let value = tree.alloc_scalar(label.to_string(), ScalarDisplay::Text, None);
     set_array_value(tree, array, index, value);
+    report.record(ResolutionEntry {
+        kind: ResolutionKind::Derived,
+        path: FieldPath::field("web")
+            .child("menu")
+            .child(category)
+            .index(index + 1),
+        previous: None,
+        applied: ResolutionValue::Scalar(ScalarValue {
+            text: label.to_string(),
+            display: ScalarDisplay::Text,
+        }),
+        origin: None,
+    });
 }
 
-fn resolve_dynamics(tree: &mut Tree, root: NodeId) {
+fn resolve_dynamics(tree: &mut Tree, root: NodeId, report: &mut ResolutionReport) {
     let default_interval = {
         let daemon = tree.map_get(root, "daemon");
         let scalar = daemon
             .and_then(|id| tree.map_get(id, "defaultinterval"))
             .and_then(|id| tree.scalar(id));
         match scalar {
-            Some(scalar) => (scalar.text.to_string(), scalar.display),
-            None => ("1".to_string(), ScalarDisplay::Number),
+            Some(scalar) => ScalarValue {
+                text: scalar.text.to_string(),
+                display: scalar.display,
+            },
+            None => ScalarValue {
+                text: "1".to_string(),
+                display: ScalarDisplay::Number,
+            },
         }
     };
 
-    let max_interval = resolve_dynamic_intervals(tree, root, &default_interval);
-    insert_scalar(
+    let max_interval = resolve_dynamic_intervals(tree, root, &default_interval, report);
+    record_map_scalar(
         tree,
         root,
         "maxinterval",
-        &max_interval.to_string(),
-        ScalarDisplay::Number,
+        FieldPath::field("maxinterval"),
+        ResolutionKind::Derived,
+        ScalarValue {
+            text: max_interval.to_string(),
+            display: ScalarDisplay::Number,
+        },
+        report,
     );
 }
 
 fn resolve_dynamic_intervals(
     tree: &mut Tree,
     root: NodeId,
-    default_interval: &(String, ScalarDisplay),
+    default_interval: &ScalarValue,
+    report: &mut ResolutionReport,
 ) -> u128 {
     let mut max_interval: u128 = 1;
     let Some(dynamic) = ensure_child(tree, root, "dynamic", ContainerKind::Array) else {
         return max_interval;
     };
     let len = tree.array_len(dynamic).unwrap_or(0);
+    let dynamic_path = FieldPath::field("dynamic");
     for index in 0..len {
         let Some(entry) = tree.array_get(dynamic, index) else {
             continue;
@@ -302,7 +543,15 @@ fn resolve_dynamic_intervals(
         if !tree.is_map(entry) {
             continue;
         }
-        resolve_dynamic_interval(tree, entry, &default_interval.0, default_interval.1);
+        let entry_path = dynamic_path.index(index + 1);
+        resolve_dynamic_interval(
+            tree,
+            entry,
+            &entry_path,
+            &default_interval.text,
+            default_interval.display,
+            report,
+        );
         let interval = tree
             .map_get(entry, "interval")
             .and_then(|id| tree.scalar_text(id))
@@ -322,8 +571,10 @@ fn resolve_dynamic_intervals(
 fn resolve_dynamic_interval(
     tree: &mut Tree,
     entry: NodeId,
+    entry_path: &FieldPath,
     default_text: &str,
     default_display: ScalarDisplay,
+    report: &mut ResolutionReport,
 ) {
     let current = tree.map_get(entry, "interval");
     let needs_default = match current {
@@ -336,7 +587,18 @@ fn resolve_dynamic_interval(
         } else {
             default_display
         };
-        insert_scalar(tree, entry, "interval", default_text, display);
+        record_map_scalar(
+            tree,
+            entry,
+            "interval",
+            entry_path.child("interval"),
+            ResolutionKind::Default,
+            ScalarValue {
+                text: default_text.to_string(),
+                display,
+            },
+            report,
+        );
         return;
     }
 
@@ -352,9 +614,19 @@ fn resolve_dynamic_interval(
     }
     // Legacy numeric comparison marks canonical integers as numeric for the
     // dumper while preserving non-canonical text such as "04" as quoted.
-    let origin = tree.origin(id).cloned();
-    let replacement = tree.alloc_scalar(text, ScalarDisplay::Number, origin);
+    let (previous, origin) = capture_map_field(tree, entry, "interval");
+    let replacement = tree.alloc_scalar(text.clone(), ScalarDisplay::Number, origin.clone());
     insert_map_value(tree, entry, "interval", replacement);
+    report.record(ResolutionEntry {
+        kind: ResolutionKind::Derived,
+        path: entry_path.child("interval"),
+        previous,
+        applied: ResolutionValue::Scalar(ScalarValue {
+            text,
+            display: ScalarDisplay::Number,
+        }),
+        origin,
+    });
 }
 
 fn canonical_integer(text: &str) -> Option<i64> {
@@ -376,31 +648,41 @@ fn greatest_common_divisor(mut a: u128, mut b: u128) -> u128 {
     a
 }
 
-fn resolve_rrd_index(tree: &mut Tree, root: NodeId) {
-    let mut entries = collect_rrd_entries(tree, root);
-    entries.sort_by_key(|(rrd_node, _)| *rrd_node);
-
-    let value = if entries.is_empty() {
+fn resolve_rrd_index(tree: &mut Tree, root: NodeId, report: &mut ResolutionReport) {
+    let entries = collect_rrd_entries(tree, root);
+    let (previous, origin) = capture_map_field(tree, root, "rrd");
+    let (value, applied) = if entries.is_empty() {
         let readonly = tree
             .map_get(root, "daemon")
             .and_then(|daemon| tree.map_get(daemon, "readonly"))
             .is_some_and(|readonly| is_truthy_node(tree, readonly));
         if readonly {
-            tree.alloc_undef(None)
+            (tree.alloc_undef(None), ResolutionValue::Undef)
         } else {
-            tree.alloc_array(None)
+            (
+                tree.alloc_array(None),
+                ResolutionValue::References(Vec::new()),
+            )
         }
     } else {
         let array = tree.alloc_array(None);
-        for (index, (_, entry)) in entries.into_iter().enumerate() {
-            set_array_value(tree, array, index, entry);
+        for (index, (_, entry, _)) in entries.iter().enumerate() {
+            set_array_value(tree, array, index, *entry);
         }
-        array
+        let references = entries.into_iter().map(|(_, _, path)| path).collect();
+        (array, ResolutionValue::References(references))
     };
     insert_map_value(tree, root, "rrd", value);
+    report.record(ResolutionEntry {
+        kind: ResolutionKind::Derived,
+        path: FieldPath::field("rrd"),
+        previous,
+        applied,
+        origin,
+    });
 }
 
-fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId)> {
+fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId, FieldPath)> {
     let mut entries = Vec::new();
     for array_key in ["static", "dynamic"] {
         let Some(array) = tree.map_get(root, array_key) else {
@@ -412,7 +694,11 @@ fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId)> {
         let Some(items) = tree.array_items(array) else {
             continue;
         };
-        for entry in items.iter().flatten() {
+        let base_path = FieldPath::field(array_key);
+        for (index, entry) in items.iter().enumerate() {
+            let Some(entry) = entry else {
+                continue;
+            };
             if !tree.is_map(*entry) {
                 continue;
             }
@@ -420,11 +706,11 @@ fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId)> {
                 continue;
             };
             if is_truthy_node(tree, rrd_node) {
-                entries.push((rrd_node, *entry));
+                entries.push((rrd_node, *entry, base_path.index(index + 1)));
             }
         }
     }
-    entries.sort_by_key(|(rrd_node, _)| *rrd_node);
+    entries.sort_by_key(|(rrd_node, _, _)| *rrd_node);
     entries
 }
 
@@ -432,11 +718,39 @@ fn is_truthy_node(tree: &Tree, id: NodeId) -> bool {
     matches!(tree.legacy_truthiness(id), Some(Truthiness::Truthy))
 }
 
-fn resolve_identity(tree: &mut Tree, daemon: NodeId, accounts: &Accounts) {
+fn resolve_identity(
+    tree: &mut Tree,
+    daemon: NodeId,
+    daemon_path: &FieldPath,
+    accounts: &Accounts,
+    report: &mut ResolutionReport,
+) {
     let uid = resolve_account_id(tree, daemon, "user", |user| accounts.uid(user));
     let gid = resolve_account_id(tree, daemon, "group", |group| accounts.gid(group));
-    insert_scalar(tree, daemon, "uid", &uid.to_string(), ScalarDisplay::Number);
-    insert_scalar(tree, daemon, "gid", &gid.to_string(), ScalarDisplay::Number);
+    record_map_scalar(
+        tree,
+        daemon,
+        "uid",
+        daemon_path.child("uid"),
+        ResolutionKind::Derived,
+        ScalarValue {
+            text: uid.to_string(),
+            display: ScalarDisplay::Number,
+        },
+        report,
+    );
+    record_map_scalar(
+        tree,
+        daemon,
+        "gid",
+        daemon_path.child("gid"),
+        ResolutionKind::Derived,
+        ScalarValue {
+            text: gid.to_string(),
+            display: ScalarDisplay::Number,
+        },
+        report,
+    );
 }
 
 fn resolve_account_id(
@@ -455,6 +769,10 @@ fn resolve_account_id(
 mod tests {
     use super::*;
     use crate::config::tree::{Loc, NodeShape};
+
+    fn resolve_tree(tree: Tree, context: &ResolveContext) -> Tree {
+        resolve(tree, context).tree
+    }
 
     fn field_text(tree: &Tree, parent: NodeId, key: &str) -> String {
         let id = tree
@@ -608,7 +926,7 @@ mod tests {
         accounts.insert_group("staff", 50);
         let mut context = ResolveContext::new("resolved-version");
         context.accounts = accounts;
-        let tree = resolve(tree, &context);
+        let tree = resolve_tree(tree, &context);
 
         assert_eq!(
             field_text(&tree, tree.root(), "version"),
@@ -713,7 +1031,7 @@ mod tests {
         let mut context = ResolveContext::new("version");
         context.accounts = accounts;
 
-        let resolved = resolve(tree, &context);
+        let resolved = resolve_tree(tree, &context);
         let daemon = map_field(&resolved, resolved.root(), "daemon");
         assert_eq!(
             row(&resolved, daemon, "uid"),
@@ -743,7 +1061,7 @@ mod tests {
             ScalarDisplay::Text,
             None,
         );
-        let resolved = resolve(unknown, &ResolveContext::new("version"));
+        let resolved = resolve_tree(unknown, &ResolveContext::new("version"));
         let daemon = map_field(&resolved, resolved.root(), "daemon");
         assert_eq!(
             row(&resolved, daemon, "uid"),
@@ -838,7 +1156,7 @@ mod tests {
             None,
         );
 
-        let resolved = resolve(tree, &ResolveContext::new("version"));
+        let resolved = resolve_tree(tree, &ResolveContext::new("version"));
         let root = resolved.root();
         let web = map_field(&resolved, root, "web");
         let page = map_field(&resolved, web, "page");
@@ -949,7 +1267,7 @@ mod tests {
         );
         let container_interval = put_array(&mut tree, entries[7], "interval");
 
-        let resolved = resolve(tree, &ResolveContext::new("version"));
+        let resolved = resolve_tree(tree, &ResolveContext::new("version"));
         let dynamic = resolved.map_get(resolved.root(), "dynamic").unwrap();
         let entries: Vec<NodeId> = resolved
             .array_items(dynamic)
@@ -1028,7 +1346,7 @@ mod tests {
             None,
         );
 
-        let resolved = resolve(tree, &ResolveContext::new("version"));
+        let resolved = resolve_tree(tree, &ResolveContext::new("version"));
         let root = resolved.root();
         let daemon = map_field(&resolved, root, "daemon");
         assert_eq!(resolved.map_get(root, "snmpagent"), Some(snmpagent));
@@ -1069,7 +1387,7 @@ mod tests {
                     None,
                 );
             }
-            let resolved = resolve(tree, &ResolveContext::new("version"));
+            let resolved = resolve_tree(tree, &ResolveContext::new("version"));
             assert_eq!(
                 row(&resolved, resolved.root(), "maxinterval"),
                 (expected.to_string(), ScalarDisplay::Number),
@@ -1106,7 +1424,7 @@ mod tests {
             None,
         );
 
-        let resolved = resolve(tree, &ResolveContext::new("version"));
+        let resolved = resolve_tree(tree, &ResolveContext::new("version"));
         let web = map_field(&resolved, resolved.root(), "web");
         let menu = map_field(&resolved, web, "menu");
         let status_menu = resolved.map_get(menu, "status").unwrap();
@@ -1201,7 +1519,7 @@ mod tests {
             None,
         );
 
-        let resolved = resolve(tree, &ResolveContext::new("version"));
+        let resolved = resolve_tree(tree, &ResolveContext::new("version"));
         let root = resolved.root();
         let rrd = resolved.map_get(root, "rrd").unwrap();
         assert_eq!(
@@ -1217,7 +1535,7 @@ mod tests {
 
     #[test]
     fn no_rrd_index_is_undef_in_readonly_mode_and_empty_array_otherwise() {
-        let resolved = resolve(Tree::new(), &ResolveContext::new("version"));
+        let resolved = resolve_tree(Tree::new(), &ResolveContext::new("version"));
         let rrd = resolved
             .map_get(resolved.root(), "rrd")
             .expect("root rrd entry");
@@ -1235,7 +1553,7 @@ mod tests {
             ScalarDisplay::Text,
             None,
         );
-        let resolved = resolve(readonly, &ResolveContext::new("version"));
+        let resolved = resolve_tree(readonly, &ResolveContext::new("version"));
         let rrd = resolved
             .map_get(resolved.root(), "rrd")
             .expect("root rrd entry");
@@ -1262,7 +1580,7 @@ mod tests {
             ScalarDisplay::Text,
             None,
         );
-        let resolved = resolve(readonly_with_rrd, &ResolveContext::new("version"));
+        let resolved = resolve_tree(readonly_with_rrd, &ResolveContext::new("version"));
         let rrd = resolved
             .map_get(resolved.root(), "rrd")
             .expect("root rrd entry");
@@ -1295,7 +1613,7 @@ mod tests {
             None,
         );
 
-        let resolved = resolve(tree, &ResolveContext::new("version"));
+        let resolved = resolve_tree(tree, &ResolveContext::new("version"));
         let web = map_field(&resolved, resolved.root(), "web");
         let menu = resolved.map_get(web, "menu").unwrap();
         let status_menu = resolved.map_get(menu, "status").unwrap();
@@ -1305,7 +1623,7 @@ mod tests {
 
     #[test]
     fn empty_tree_receives_documented_defaults() {
-        let tree = resolve(
+        let tree = resolve_tree(
             Tree::new(),
             &ResolveContext::new("Thu Dec 24 20:58:42 2026"),
         );
@@ -1391,5 +1709,526 @@ mod tests {
         let rrd = tree.map_get(root, "rrd").expect("rrd index");
         assert!(tree.is_array(rrd));
         assert_eq!(tree.array_items(rrd), Some(&[][..]));
+    }
+
+    #[test]
+    fn resolution_report_records_defaults_and_derived_fields_in_order() {
+        let effective = resolve(Tree::new(), &ResolveContext::new("resolved-version"));
+        assert!(!effective.report.is_empty());
+        let entries = effective.report.entries();
+        assert_eq!(entries.len(), 32);
+
+        assert_eq!(entries[0].kind, ResolutionKind::Derived);
+        assert_eq!(entries[0].path.as_str(), "version");
+        assert_eq!(entries[0].path.to_string(), "version");
+        assert_eq!(entries[0].previous, None);
+        assert_eq!(
+            entries[0].applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "resolved-version".to_string(),
+                display: ScalarDisplay::Text,
+            })
+        );
+        assert_eq!(entries[0].origin, None);
+
+        let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            vec![
+                "version",
+                "daemon.user",
+                "daemon.group",
+                "daemon.addr",
+                "daemon.port",
+                "daemon.noserver",
+                "daemon.readonly",
+                "daemon.delay",
+                "daemon.defaultinterval",
+                "daemon.timeout",
+                "daemon.loglevel",
+                "daemon.sharedmemkey",
+                "daemon.webroot",
+                "daemon.datastore",
+                "daemon.logfile",
+                "daemon.uid",
+                "daemon.gid",
+                "snmpagent.rootoid",
+                "snmpagent.enterpriseoid",
+                "snmpagent.rpimonitoroid",
+                "snmpagent.mibname",
+                "snmpagent.lastupdate",
+                "snmpagent.moduleidentity",
+                "snmpagent.organisation",
+                "snmpagent.contactionfo",
+                "snmpagent.description",
+                "snmpagent.revision",
+                "web.page.icon",
+                "web.page.menutitle",
+                "web.page.pagetitle",
+                "maxinterval",
+                "rrd",
+            ]
+        );
+        assert!(entries[1..15]
+            .iter()
+            .all(|entry| entry.kind == ResolutionKind::Default));
+        assert_eq!(
+            entries[1].applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "pi".to_string(),
+                display: ScalarDisplay::Text,
+            })
+        );
+        assert_eq!(entries[15].path.as_str(), "daemon.uid");
+        assert_eq!(entries[15].kind, ResolutionKind::Derived);
+        assert_eq!(
+            entries[15].applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "1000".to_string(),
+                display: ScalarDisplay::Number,
+            })
+        );
+        assert!(entries[17..27]
+            .iter()
+            .all(|entry| entry.kind == ResolutionKind::Default));
+        assert!(entries[27..30]
+            .iter()
+            .all(|entry| entry.kind == ResolutionKind::Default));
+        assert_eq!(entries[30].path.as_str(), "maxinterval");
+        assert_eq!(entries[30].kind, ResolutionKind::Derived);
+        assert_eq!(
+            entries[30].applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "1".to_string(),
+                display: ScalarDisplay::Number,
+            })
+        );
+        assert_eq!(entries[31].path.as_str(), "rrd");
+        assert_eq!(entries[31].kind, ResolutionKind::Derived);
+        assert_eq!(entries[31].applied, ResolutionValue::References(Vec::new()));
+    }
+
+    #[test]
+    fn resolution_report_captures_previous_values_provenance_and_dynamic_corrections() {
+        let mut tree = Tree::new();
+        let root = tree.root();
+        let version_loc = Loc::new("legacy.conf", 1);
+        put_scalar(
+            &mut tree,
+            root,
+            "version",
+            "configured",
+            ScalarDisplay::Text,
+            Some(version_loc.clone()),
+        );
+        let daemon = put_map(&mut tree, root, "daemon");
+        put_scalar(
+            &mut tree,
+            daemon,
+            "user",
+            "nobody-here",
+            ScalarDisplay::Text,
+            None,
+        );
+        let port_loc = Loc::new("daemon.conf", 4);
+        put_scalar(
+            &mut tree,
+            daemon,
+            "port",
+            "0",
+            ScalarDisplay::Text,
+            Some(port_loc.clone()),
+        );
+        put_scalar(&mut tree, daemon, "delay", "abc", ScalarDisplay::Text, None);
+        let uid_loc = Loc::new("daemon.conf", 6);
+        put_scalar(
+            &mut tree,
+            daemon,
+            "uid",
+            "77",
+            ScalarDisplay::Number,
+            Some(uid_loc.clone()),
+        );
+        let undef = tree.alloc_undef(None);
+        tree.map_insert(daemon, "sharedmemkey", undef).unwrap();
+        put_scalar(
+            &mut tree,
+            daemon,
+            "defaultinterval",
+            "2",
+            ScalarDisplay::Number,
+            None,
+        );
+
+        let dynamic = put_array(&mut tree, root, "dynamic");
+        let first = push_map(&mut tree, dynamic);
+        let first_loc = Loc::new("dynamic.conf", 2);
+        put_scalar(
+            &mut tree,
+            first,
+            "interval",
+            "0",
+            ScalarDisplay::Text,
+            Some(first_loc.clone()),
+        );
+        let second = push_map(&mut tree, dynamic);
+        let second_loc = Loc::new("dynamic.conf", 5);
+        put_scalar(
+            &mut tree,
+            second,
+            "interval",
+            "4",
+            ScalarDisplay::Text,
+            Some(second_loc.clone()),
+        );
+        put_scalar(&mut tree, second, "rrd", "GAUGE", ScalarDisplay::Text, None);
+        let rrd_prev_loc = Loc::new("legacy.conf", 9);
+        put_scalar(
+            &mut tree,
+            root,
+            "rrd",
+            "old-index",
+            ScalarDisplay::Text,
+            Some(rrd_prev_loc.clone()),
+        );
+        let max_prev_loc = Loc::new("legacy.conf", 10);
+        put_scalar(
+            &mut tree,
+            root,
+            "maxinterval",
+            "99",
+            ScalarDisplay::Number,
+            Some(max_prev_loc.clone()),
+        );
+
+        let effective = resolve(tree, &ResolveContext::new("new-version"));
+        let entries = effective.report.entries();
+        let find = |path: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.path.as_str() == path)
+                .unwrap_or_else(|| panic!("missing report entry {path}"))
+        };
+
+        let version = find("version");
+        assert_eq!(version.kind, ResolutionKind::Derived);
+        assert_eq!(
+            version.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "configured".to_string(),
+                display: ScalarDisplay::Text,
+            }))
+        );
+        assert_eq!(
+            version.applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "new-version".to_string(),
+                display: ScalarDisplay::Text,
+            })
+        );
+        assert_eq!(version.origin, Some(version_loc));
+
+        let port = find("daemon.port");
+        assert_eq!(port.kind, ResolutionKind::Default);
+        assert_eq!(
+            port.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "0".to_string(),
+                display: ScalarDisplay::Text,
+            }))
+        );
+        assert_eq!(
+            port.applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "8888".to_string(),
+                display: ScalarDisplay::Number,
+            })
+        );
+        assert_eq!(port.origin, Some(port_loc));
+
+        assert!(entries
+            .iter()
+            .all(|entry| entry.path.as_str() != "daemon.delay"));
+        assert_eq!(
+            find("daemon.sharedmemkey").previous,
+            Some(ResolutionValue::Undef)
+        );
+
+        let uid = find("daemon.uid");
+        assert_eq!(uid.kind, ResolutionKind::Derived);
+        assert_eq!(
+            uid.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "77".to_string(),
+                display: ScalarDisplay::Number,
+            }))
+        );
+        assert_eq!(
+            uid.applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "1000".to_string(),
+                display: ScalarDisplay::Number,
+            })
+        );
+        assert_eq!(uid.origin, Some(uid_loc));
+
+        let first_interval = find("dynamic.1.interval");
+        assert_eq!(first_interval.kind, ResolutionKind::Default);
+        assert_eq!(
+            first_interval.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "0".to_string(),
+                display: ScalarDisplay::Text,
+            }))
+        );
+        assert_eq!(
+            first_interval.applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "2".to_string(),
+                display: ScalarDisplay::Number,
+            })
+        );
+        assert_eq!(first_interval.origin, Some(first_loc));
+
+        let second_interval = find("dynamic.2.interval");
+        assert_eq!(second_interval.kind, ResolutionKind::Derived);
+        assert_eq!(
+            second_interval.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "4".to_string(),
+                display: ScalarDisplay::Text,
+            }))
+        );
+        assert_eq!(
+            second_interval.applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "4".to_string(),
+                display: ScalarDisplay::Number,
+            })
+        );
+        assert_eq!(second_interval.origin, Some(second_loc));
+
+        let maxinterval = find("maxinterval");
+        assert_eq!(maxinterval.kind, ResolutionKind::Derived);
+        assert_eq!(
+            maxinterval.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "99".to_string(),
+                display: ScalarDisplay::Number,
+            }))
+        );
+        assert_eq!(
+            maxinterval.applied,
+            ResolutionValue::Scalar(ScalarValue {
+                text: "4".to_string(),
+                display: ScalarDisplay::Number,
+            })
+        );
+        assert_eq!(maxinterval.origin, Some(max_prev_loc));
+
+        let rrd = find("rrd");
+        assert_eq!(rrd.kind, ResolutionKind::Derived);
+        assert_eq!(
+            rrd.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "old-index".to_string(),
+                display: ScalarDisplay::Text,
+            }))
+        );
+        assert_eq!(
+            rrd.applied,
+            ResolutionValue::References(vec![FieldPath::field("dynamic").index(2)])
+        );
+        assert_eq!(rrd.origin, Some(rrd_prev_loc));
+    }
+
+    #[test]
+    fn resolution_report_records_appended_menu_labels_after_existing_entries() {
+        let mut tree = Tree::new();
+        let root = tree.root();
+        let web = put_map(&mut tree, root, "web");
+        let menu = put_map(&mut tree, web, "menu");
+        let existing_status_menu = put_array(&mut tree, menu, "status");
+        let existing = tree.alloc_scalar("Existing", ScalarDisplay::Text, None);
+        tree.array_push(existing_status_menu, existing).unwrap();
+
+        let status = put_array(&mut tree, web, "status");
+        let first = push_map(&mut tree, status);
+        put_scalar(
+            &mut tree,
+            first,
+            "title",
+            "Overview",
+            ScalarDisplay::Text,
+            None,
+        );
+        let second = push_map(&mut tree, status);
+        put_scalar(
+            &mut tree,
+            second,
+            "content",
+            "body",
+            ScalarDisplay::Text,
+            None,
+        );
+
+        let statistics = put_array(&mut tree, web, "statistics");
+        let stats = push_map(&mut tree, statistics);
+        put_scalar(&mut tree, stats, "title", "0", ScalarDisplay::Text, None);
+
+        let addons = put_array(&mut tree, web, "addons");
+        let first_addon = push_map(&mut tree, addons);
+        put_scalar(
+            &mut tree,
+            first_addon,
+            "title",
+            "Addon",
+            ScalarDisplay::Text,
+            None,
+        );
+        let second_addon = push_map(&mut tree, addons);
+        put_scalar(
+            &mut tree,
+            second_addon,
+            "content",
+            "body",
+            ScalarDisplay::Text,
+            None,
+        );
+
+        let effective = resolve(tree, &ResolveContext::new("version"));
+        let menu_entries: Vec<&ResolutionEntry> = effective
+            .report
+            .entries()
+            .iter()
+            .filter(|entry| entry.path.as_str().starts_with("web.menu."))
+            .collect();
+        let paths: Vec<&str> = menu_entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "web.menu.status.2",
+                "web.menu.status.3",
+                "web.menu.statistics.1",
+                "web.menu.addons.1",
+            ]
+        );
+        let labels: Vec<String> = menu_entries
+            .iter()
+            .map(|entry| match &entry.applied {
+                ResolutionValue::Scalar(value) => value.text.clone(),
+                other => panic!("unexpected menu value: {:?}", other),
+            })
+            .collect();
+        assert_eq!(labels, vec!["Overview", "Status", "Statistics", "Addon"]);
+        assert!(menu_entries.iter().all(|entry| {
+            entry.kind == ResolutionKind::Derived
+                && entry.previous.is_none()
+                && entry.origin.is_none()
+        }));
+    }
+
+    #[test]
+    fn resolution_report_records_rrd_undef_and_previous_container_shape() {
+        let mut tree = Tree::new();
+        let root = tree.root();
+        let daemon = put_map(&mut tree, root, "daemon");
+        put_scalar(
+            &mut tree,
+            daemon,
+            "readonly",
+            "1",
+            ScalarDisplay::Text,
+            None,
+        );
+        put_array(&mut tree, root, "rrd");
+
+        let effective = resolve(tree, &ResolveContext::new("version"));
+        let rrd = effective
+            .report
+            .entries()
+            .iter()
+            .find(|entry| entry.path.as_str() == "rrd")
+            .expect("rrd report entry");
+        assert_eq!(
+            rrd.previous,
+            Some(ResolutionValue::Container(NodeShape::Array))
+        );
+        assert_eq!(rrd.applied, ResolutionValue::Undef);
+    }
+
+    #[test]
+    fn loaded_configuration_is_consumed_by_resolution_and_reported_with_provenance() {
+        use crate::config::loader::load_files;
+        use std::fs;
+        use std::path::PathBuf;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let dir: PathBuf = std::env::temp_dir().join(format!(
+            "rpimonitord-effective-test-{}-{}",
+            std::process::id(),
+            id
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create fixture directory");
+        let path = dir.join("config.conf");
+        fs::write(
+            &path,
+            "daemon.port=0\ndaemon.delay=abc\ndynamic.1.interval=0\n",
+        )
+        .expect("write fixture");
+
+        let outcome = load_files([&path]);
+        assert!(outcome.is_ok(), "unexpected events: {:?}", outcome.events);
+        let effective = resolve(outcome.tree, &ResolveContext::new("resolved-version"));
+        let _ = fs::remove_dir_all(&dir);
+
+        let root = effective.tree.root();
+        assert_eq!(
+            field_text(&effective.tree, root, "version"),
+            "resolved-version"
+        );
+        let daemon = map_field(&effective.tree, root, "daemon");
+        assert_eq!(
+            row(&effective.tree, daemon, "port"),
+            ("8888".to_string(), ScalarDisplay::Number)
+        );
+        assert_eq!(
+            row(&effective.tree, daemon, "delay"),
+            ("abc".to_string(), ScalarDisplay::Text)
+        );
+        let dynamic = effective.tree.map_get(root, "dynamic").unwrap();
+        let entry = effective.tree.array_get(dynamic, 0).unwrap();
+        assert_eq!(
+            row(&effective.tree, entry, "interval"),
+            ("1".to_string(), ScalarDisplay::Number)
+        );
+
+        let entries = effective.report.entries();
+        let port = entries
+            .iter()
+            .find(|entry| entry.path.as_str() == "daemon.port")
+            .expect("port report entry");
+        assert_eq!(port.origin, Some(Loc::new(path.to_string_lossy(), 1)));
+        assert_eq!(
+            port.previous,
+            Some(ResolutionValue::Scalar(ScalarValue {
+                text: "0".to_string(),
+                display: ScalarDisplay::Text,
+            }))
+        );
+        assert!(entries
+            .iter()
+            .all(|entry| entry.path.as_str() != "daemon.delay"));
+        let interval = entries
+            .iter()
+            .find(|entry| entry.path.as_str() == "dynamic.1.interval")
+            .expect("interval report entry");
+        assert_eq!(interval.origin, Some(Loc::new(path.to_string_lossy(), 3)));
     }
 }
