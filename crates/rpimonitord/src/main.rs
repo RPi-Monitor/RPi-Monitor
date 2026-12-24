@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 const VERSION: &str = "{DEVELOPMENT}";
 
 #[allow(dead_code)]
