@@ -185,13 +185,19 @@ impl FileContext<'_> {
         value: &str,
         loc: &Loc,
     ) -> Result<(), LoadEvent> {
+        debug_assert!(
+            !segments.is_empty(),
+            "parse_key never returns an empty path"
+        );
         let mut node = self.tree.root();
         let mut namespace: Option<String> = None;
         let mut previous_segment: Option<String> = None;
         let mut page = 0usize;
 
-        for index in 0..segments.len().saturating_sub(1) {
-            let current = &segments[index];
+        for (index, current) in segments.iter().enumerate() {
+            if index + 1 == segments.len() {
+                return assign_final(self.tree, node, current, value, loc);
+            }
             let next = &segments[index + 1];
             let current_raw = current.raw();
 
@@ -249,10 +255,7 @@ impl FileContext<'_> {
             previous_segment = Some(current_raw.to_string());
         }
 
-        let last = segments
-            .last()
-            .expect("parse_key never returns an empty path");
-        assign_final(self.tree, node, last, value, loc)
+        Ok(())
     }
 
     fn remap_index(
@@ -565,7 +568,7 @@ fn ensure_container(
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
     if let Some(existing) = slot.get(tree) {
-        let class = slot_class(tree, existing);
+        let class = slot_class(tree, existing).map_err(|error| tree_failure(error, loc))?;
         if class.accepts(kind) {
             return Ok(existing);
         }
@@ -646,18 +649,15 @@ fn is_falsy_text(text: &str) -> bool {
     text.is_empty() || text == "0"
 }
 
-fn slot_class(tree: &Tree, id: NodeId) -> SlotClass {
-    match &tree
-        .node(id)
-        .expect("node ids stored in a tree are valid")
-        .kind
-    {
+fn slot_class(tree: &Tree, id: NodeId) -> Result<SlotClass, TreeError> {
+    let node = tree.node(id).ok_or(TreeError::InvalidNode(id))?;
+    Ok(match &node.kind {
         NodeKind::Map(_) => SlotClass::Map,
         NodeKind::Array(_) => SlotClass::Array,
         NodeKind::Undef => SlotClass::Undef,
         NodeKind::Scalar(scalar) if is_falsy_text(&scalar.text) => SlotClass::FalsyScalar,
         NodeKind::Scalar(_) => SlotClass::TruthyScalar,
-    }
+    })
 }
 
 fn kind_name(tree: &Tree, id: NodeId) -> &'static str {
@@ -1398,5 +1398,11 @@ mod tests {
         assert!(outcome.is_ok());
         let tree = &outcome.tree;
         assert!(tree.map_entries(tree.root()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn slot_class_rejects_invalid_node_ids() {
+        let tree = Tree::new();
+        assert_eq!(slot_class(&tree, 42), Err(TreeError::InvalidNode(42)));
     }
 }
