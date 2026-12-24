@@ -152,7 +152,7 @@ function AddDialogs() {
       '<br>'+
       '<a href="http://rpi-experiences.blogspot.fr/">Blog</a>'+' - '+
       '<a href="https://github.com/RPi-Monitor/RPi-Monitor">GitHub</a>' + ' - ' +
-      '<a href="https://rpi-monitor.github.io/RPi-Monitor/index.html">Documentation</a>'+
+      '<a href="https://rpi-monitor.github.io/RPi-Monitor/manual/index.html">Documentation</a>'+
       '<hr>'+
       '<p><b>RPi-Monitor</b> is free software developed on top of other open source '+
         'tools: <a href="http://twitter.github.io/bootstrap/">bootstrap</a>, <a href="http://jquery.com/">jquery</a>, <a href="https://code.google.com/p/jsqrencode/">jsqrencode</a>, <a href="http://javascriptrrd.sourceforge.net/">javascriptrrd</a> and <a href="http://www.flotcharts.org/">Flot</a>.<br>'+
@@ -216,7 +216,7 @@ function AddTopmenu() {
         '<li><a href="#About" data-toggle="modal">About</a></li>'+
         '<li class="divider"></li>'+
         '<li class="dropdown-header"> <b>Related links</b></li>'+
-        '<li><a href="https://rpi-monitor.github.io/RPi-Monitor/index.html" data-toggle="modal">Documentation</a></li>'+
+        '<li><a href="https://rpi-monitor.github.io/RPi-Monitor/manual/index.html" data-toggle="modal">Documentation</a></li>'+
         '<li><a href="http://rpi-experiences.blogspot.fr/">RPi-Experiences</a></li>'+
         '<li><a href="https://github.com/RPi-Monitor/RPi-Monitor">RPi-Monitor on GitHub</a></li>'+
         '</ul>' +

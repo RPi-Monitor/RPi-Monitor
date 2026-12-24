@@ -6,6 +6,7 @@ cd "$(git rev-parse --show-toplevel)"
 # The deploy commit names HEAD: refuse to publish uncommitted changes under its sha.
 git diff --quiet HEAD || { echo "Uncommitted changes, commit them first" >&2; exit 1; }
 make -C docs html
+bash site/build.sh
 
 REV=$(git rev-parse --short HEAD)
 WORKTREE=$(mktemp -d)
@@ -26,7 +27,7 @@ fi
 trap 'git worktree remove --force "${WORKTREE}"' EXIT
 
 git -C "${WORKTREE}" rm -r -q --ignore-unmatch .
-cp -r docs/build/html/. "${WORKTREE}/"
+cp -r _site/. "${WORKTREE}/"
 git -C "${WORKTREE}" add -A
 if git -C "${WORKTREE}" diff --cached --quiet
 then

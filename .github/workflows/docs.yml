@@ -1,10 +1,13 @@
-name: Deploy documentation
+name: Deploy website and documentation
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
       - '!v*-*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,10 +36,13 @@ jobs:
       - name: Build documentation
         run: make -C docs html
 
+      - name: Assemble site and manual
+        run: bash site/build.sh
+
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: docs/build/html
+          path: _site
 
       - name: Deploy to GitHub Pages
         id: deployment

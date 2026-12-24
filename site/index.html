@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="RPi-Monitor collects Linux system metrics and turns them into a live status view, useful history, and configurable alerts.">
+  <meta name="theme-color" content="#f6f8f5">
+  <meta name="google-adsense-account" content="ca-pub-6853682829194266">
+  <title>RPi-Monitor — Know what your system is doing.</title>
+  <link rel="icon" href="assets/images/favicon.ico">
+  <link rel="stylesheet" href="assets/site.css">
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6853682829194266" crossorigin="anonymous"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#top">
+      <img src="assets/images/logo.png" alt="">
+      <span>RPi-Monitor<small>Observe what matters</small></span>
+    </a>
+    <button class="mobile-menu" type="button" aria-expanded="false" aria-controls="site-nav">Menu ☰</button>
+    <div class="nav-wrap">
+      <div class="nav-label">Explore</div>
+      <nav class="nav" id="site-nav" aria-label="Primary">
+        <a class="active" href="#top">Overview</a>
+        <a href="#journal">Development journal</a>
+        <a href="#featured">Guides &amp; articles</a>
+        <a href="manual/">User manual</a>
+        <a href="https://github.com/RPi-Monitor/RPi-Monitor" target="_blank" rel="noopener">Project &amp; contribute ↗</a>
+      </nav>
+    </div>
+    <div class="sidebar-bottom">
+      <a class="kofi-link" href="https://ko-fi.com/xavierberger" target="_blank" rel="noopener">Support RPi-Monitor on Ko-fi <span>↗</span></a>
+      <div class="ad-card" data-ad-card>
+        <div class="ad-top"><span>Advertisement</span><span class="ad-mark">Ad</span></div>
+        <!-- RPi-Monitor homepage responsive -->
+        <ins class="adsbygoogle"
+             style="display:block"
+             data-ad-client="ca-pub-6853682829194266"
+             data-ad-slot="9110042446"
+             data-ad-format="auto"
+             data-full-width-responsive="true"></ins>
+        <script>
+             (adsbygoogle = window.adsbygoogle || []).push({});
+        </script>
+        <p class="ad-support" data-ad-support hidden>If you’d like to support RPi-Monitor’s development, please consider allowing ads on this site.</p>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content" id="top">
+    <div class="topline">
+      <span class="breadcrumb">Project / Home</span>
+      <a class="top-action" href="manual/">Read the user manual ↗</a>
+    </div>
+
+    <section class="hero">
+      <div>
+        <span class="eyebrow">A clearer view of your Linux device</span>
+        <h1>Know what your system is doing.</h1>
+        <p>RPi-Monitor collects system metrics and turns them into a live status view, useful history, and alerts you can configure.</p>
+        <div class="actions">
+          <a class="button" href="manual/11_installation.html">Get started <span>↗</span></a>
+          <a class="button secondary" href="#journal">Follow development ↓</a>
+        </div>
+      </div>
+      <div class="product-shot">
+        <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="assets/images/features002.png" alt="RPi-Monitor status page showing system metrics">
+        <div class="shot-caption">LIVE STATUS · HISTORY · ALERTS</div>
+      </div>
+    </section>
+
+    <div class="mobile-ad">
+      <a class="kofi-link" href="https://ko-fi.com/xavierberger" target="_blank" rel="noopener">Support RPi-Monitor on Ko-fi <span>↗</span></a>
+      <div class="ad-card" data-ad-card>
+        <div class="ad-top"><span>Advertisement</span><span class="ad-mark">Ad</span></div>
+        <!-- RPi-Monitor homepage responsive -->
+        <ins class="adsbygoogle"
+             style="display:block"
+             data-ad-client="ca-pub-6853682829194266"
+             data-ad-slot="9110042446"
+             data-ad-format="auto"
+             data-full-width-responsive="true"></ins>
+        <script>
+             (adsbygoogle = window.adsbygoogle || []).push({});
+        </script>
+        <p class="ad-support" data-ad-support hidden>If you’d like to support RPi-Monitor’s development, please consider allowing ads on this site.</p>
+      </div>
+    </div>
+
+    <section id="journal">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">From the workbench</div>
+          <h2>Development journal</h2>
+        </div>
+        <a class="text-link" href="https://github.com/RPi-Monitor/RPi-Monitor/issues?q=is%3Aissue+label%3Arust-port" target="_blank" rel="noopener">Rust port on GitHub ↗</a>
+      </div>
+
+      <article class="rust-journal-card">
+        <div class="rust-journal-copy">
+          <span class="tag rust-tag">Rust port · Phase 1 of 11 · In progress</span>
+          <h3>Rebuilding rpimonitord in Rust</h3>
+          <p>A modular monolith developed step by step, with observable parity checked against the Perl implementation through the shared black-box e2e suite.</p>
+          <p style="margin-top:15px"><a class="text-link" href="https://github.com/RPi-Monitor/RPi-Monitor/issues?q=is%3Aissue+label%3Arust-port" target="_blank" rel="noopener">Follow the Rust port on GitHub ↗</a></p>
+        </div>
+        <div class="rust-journal-progress" role="group" aria-label="Rust port roadmap progress">
+          <div class="progress-head"><span>Roadmap · 11 phases</span><strong>Phase <span id="phase-number" class="phase-number">1</span> <span>/ 11</span></strong></div>
+          <div class="phase-rail phase-rail--interactive" role="list" aria-label="Roadmap phases. Hover or focus a phase to show its details.">
+            <span class="phase-seg is-current is-active" role="listitem" tabindex="0" data-phase="1" data-status="In progress" data-title="Skeleton &amp; compatibility foundation" data-summary="The Rust workspace, CLI foundation and shared Perl/Rust e2e selector have landed. Logging and rotation remain in phase 1." aria-label="Phase 1 — Skeleton and compatibility foundation, in progress"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="2" data-status="Planned" data-title="Configuration loading" data-summary="Ordered configuration parsing with includes, defaults and namespaces, plus the effective -s dump and side-effect-free --check-config with file and line diagnostics." aria-label="Phase 2 — Configuration loading, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="3" data-status="Planned" data-title="KPI collection &amp; post-processing" data-summary="Parallel source collection with dependencies and timeouts, regex extraction into Raw values and the mandatory post-process DAG with legacy-compatible expressions." aria-label="Phase 3 — KPI collection and post-processing, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="4" data-status="Planned" data-title="Scheduler, state &amp; bus" data-summary="LCM scheduling, immutable cycle snapshots, bounded per-module FIFOs, and separate typed request/reply and alert-event paths." aria-label="Phase 4 — Scheduler, state and bus, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="5" data-status="Planned" data-title="Module framework" data-summary="The Module trait, ModuleContext and Host API, Cargo features, legacy option selection, failure isolation and clean task shutdown." aria-label="Phase 5 — Module framework, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="6" data-status="Planned" data-title="status &amp; rrd modules" data-summary="Compatible JSON documents and RRD persistence through rrrdb, including COUNTER support and differential tests against Perl behaviour." aria-label="Phase 6 — status and rrd modules, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="7" data-status="Planned" data-title="web module" data-summary="An async HTTP server for static and RRD files, bus requests to status, canonicalized path protection and 503 degradation." aria-label="Phase 7 — web module, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="8" data-status="Planned" data-title="alerts module" data-summary="The alert state machine, events, alert commands and publication of alert state for the status views." aria-label="Phase 8 — alerts module, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="9" data-status="Planned" data-title="Daemon orchestration" data-summary="Daemonize, PID file, signals and optional service-manager integration while keeping normal operation independent of systemd." aria-label="Phase 9 — Daemon orchestration, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="10" data-status="Planned" data-title="Interactive mode -i" data-summary="Interactive configuration mode once the daemon has stabilized, with the full e2e suite as the release criterion." aria-label="Phase 10 — Interactive mode -i, planned"><span class="phase-bar"></span></span>
+            <span class="phase-seg" role="listitem" tabindex="0" data-phase="11" data-status="Planned" data-title="SNMP &amp; pass_persist shim" data-summary="The NDJSON Unix socket server, MIB/OID logic, -m option and rpimonitord-snmp binary; snmpd remains an optional integration." aria-label="Phase 11 — SNMP and pass_persist shim, planned"><span class="phase-bar"></span></span>
+          </div>
+          <div class="phase-scale"><span>01 · Foundation</span><span>11 · Compatibility</span></div>
+          <div class="phase-detail" id="phase-detail" aria-live="polite" aria-atomic="true">
+            <span class="phase-dot" id="phase-dot" aria-hidden="true"></span>
+            <div>
+              <span class="phase-status" id="phase-status">In progress</span>
+              <b id="phase-title">Phase 1 — Skeleton &amp; compatibility foundation</b>
+              <small id="phase-summary">The Rust workspace, CLI foundation and shared Perl/Rust e2e selector have landed. Logging and rotation remain in phase 1.</small>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section id="featured">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Worth a look</div>
+          <h2>Featured guide</h2>
+        </div>
+        <a class="text-link" href="manual/20_index.html">All guides ↗</a>
+      </div>
+      <article class="feature">
+        <div class="feature-visual"><img src="assets/images/features001.png" alt="Overview diagram of RPi-Monitor data collection and display"></div>
+        <div class="feature-copy">
+          <span class="tag">Practical guide</span>
+          <h3>Make the status page yours</h3>
+          <p>Learn how configuration templates help you choose the metrics and layout that matter on your device.</p>
+          <p style="margin-top:17px"><a class="text-link" href="manual/27_configuration_templates.html">Read the configuration guide →</a></p>
+        </div>
+      </article>
+    </section>
+
+    <footer class="footer" id="footer">
+      <span>RPi-Monitor · Open source system monitoring</span>
+      <span><a href="https://github.com/RPi-Monitor/RPi-Monitor" target="_blank" rel="noopener">GitHub ↗</a> &nbsp; · &nbsp; <a href="manual/41_contributing.html" target="_blank" rel="noopener">Contributing ↗</a></span>
+    </footer>
+  </main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>
