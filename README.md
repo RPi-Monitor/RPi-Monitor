@@ -35,13 +35,13 @@ Actually, I'm using free token provided by Mistral-Vibe, Codex, Gemini and Curso
 
 **RPi-Monitor** provides a lot of feature such as **Embedded Web server**, **Alert messaging**, **SNMP integration**...
 
-For details, refer to [key features of RPi-Monitor](https://rpi-monitor.github.io/RPi-Monitor/01_features.html) in documentation.
+For details, refer to [key features of RPi-Monitor](https://rpi-monitor.github.io/RPi-Monitor/manual/01_features.html) in documentation.
 
 # Screenshots
 
 ![MainPage](docs/user_manual/images/features002.png)
 
-See [Screenshots](https://rpi-monitor.github.io/RPi-Monitor/02_screenshots.html) chapter
+See [Screenshots](https://rpi-monitor.github.io/RPi-Monitor/manual/02_screenshots.html) chapter
 of documentation to see more screenshots.
 
 # Installation
@@ -159,17 +159,17 @@ sudo TARGET_DIR=/tmp/rpi-root bash ./install.sh --dry-run
 
 # Documentation
 
-User documentation **RPi-Monitor** is available [here](https://rpi-monitor.github.io/RPi-Monitor/index.html)
+User documentation **RPi-Monitor** is available [here](https://rpi-monitor.github.io/RPi-Monitor/manual/index.html)
 
-You can find exampleq of configuration in [RPi-Monitor Usages](https://rpi-monitor.github.io/RPi-Monitor/30_index.html) page.
+You can find exampleq of configuration in [RPi-Monitor Usages](https://rpi-monitor.github.io/RPi-Monitor/manual/30_index.html) page.
 
-Frequently Asked Question find answers into the [FAQ](https://rpi-monitor.github.io/RPi-Monitor/14_faq.html) page.
+Frequently Asked Question find answers into the [FAQ](https://rpi-monitor.github.io/RPi-Monitor/manual/14_faq.html) page.
 
 **Please note that documentation is actually been rewrited using `mdbook` and may still have bug.**
 
 # Development
 
-If you want to participate and propose a pull request, refer to [contributing](https://rpi-monitor.github.io/RPi-Monitor/41_contributing.html) chapter of documentation.
+If you want to participate and propose a pull request, refer to [contributing](https://rpi-monitor.github.io/RPi-Monitor/manual/41_contributing.html) chapter of documentation.
 
 Source of documentation is now available in [docs](docs). Fill free to propose uodates in pull request.
 
