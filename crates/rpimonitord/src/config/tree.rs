@@ -161,6 +161,17 @@ impl Tree {
         self.alloc_node(NodeKind::Undef, origin)
     }
 
+    pub fn is_map(&self, id: NodeId) -> bool {
+        matches!(self.node(id).map(|node| &node.kind), Some(NodeKind::Map(_)))
+    }
+
+    pub fn is_array(&self, id: NodeId) -> bool {
+        matches!(
+            self.node(id).map(|node| &node.kind),
+            Some(NodeKind::Array(_))
+        )
+    }
+
     pub fn map_entries(&self, id: NodeId) -> Option<&[(String, NodeId)]> {
         match &self.node(id)?.kind {
             NodeKind::Map(entries) => Some(entries),
@@ -336,8 +347,11 @@ mod tests {
         let array = tree.alloc_array(origin.clone());
         let undef = tree.alloc_undef(origin.clone());
 
-        assert!(matches!(tree.node(map).unwrap().kind, NodeKind::Map(_)));
+        assert!(tree.is_map(map));
+        assert!(!tree.is_array(map));
         assert_eq!(tree.map_entries(map), Some(&[][..]));
+        assert!(tree.is_array(array));
+        assert!(!tree.is_map(array));
         assert!(matches!(tree.node(array).unwrap().kind, NodeKind::Array(_)));
         assert_eq!(tree.node(undef).unwrap().kind, NodeKind::Undef);
         assert_eq!(tree.origin(undef), origin.as_ref());

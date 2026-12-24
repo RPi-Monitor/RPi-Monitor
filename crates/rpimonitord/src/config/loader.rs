@@ -1,5 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::tree::{Loc, NodeId, NodeKind, ScalarDisplay, Tree, TreeError};
@@ -8,6 +9,7 @@ use super::tree::{Loc, NodeId, NodeKind, ScalarDisplay, Tree, TreeError};
 pub enum LoadEventKind {
     OpenFailed,
     MissingInclude,
+    InvalidIncludeTarget,
     IncludeCycle,
     MalformedLine,
     MalformedKey,
@@ -21,6 +23,11 @@ pub struct LoadEvent {
     pub message: String,
 }
 
+/// Result of loading configuration files.
+///
+/// On failure the loader stops at the first open, inclusion or structural
+/// error; `events` then contains that single localized event and `tree` holds
+/// the partial configuration built so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadOutcome {
     pub tree: Tree,
@@ -40,17 +47,19 @@ struct PendingFile {
     included_from: Option<Loc>,
 }
 
-#[derive(Default)]
-struct LoaderState {
-    counters: HashMap<(usize, String), usize>,
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct RemapScope {
+    page: usize,
+    namespace: String,
 }
 
-#[derive(Default)]
-struct FileState {
-    dict: HashMap<(usize, String, String), usize>,
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct RemapKey {
+    scope: RemapScope,
+    source_index: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Segment {
     Key(String),
     Index { raw: String, index: usize },
@@ -110,6 +119,172 @@ impl SlotClass {
             SlotClass::TruthyScalar => "scalar",
         }
     }
+
+    fn accepts(self, kind: ContainerKind) -> bool {
+        matches!(
+            (self, kind),
+            (SlotClass::Map, ContainerKind::Map) | (SlotClass::Array, ContainerKind::Array)
+        )
+    }
+
+    fn is_replaceable(self) -> bool {
+        matches!(self, SlotClass::Undef | SlotClass::FalsyScalar)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Slot {
+    MapKey { map: NodeId, key: String },
+    ArrayIndex { array: NodeId, index: usize },
+}
+
+impl Slot {
+    fn map_key(map: NodeId, key: &str) -> Self {
+        Self::MapKey {
+            map,
+            key: key.to_string(),
+        }
+    }
+
+    fn array_index(array: NodeId, index: usize) -> Self {
+        Self::ArrayIndex { array, index }
+    }
+
+    fn description(&self) -> String {
+        match self {
+            Slot::MapKey { key, .. } => format!("key '{}'", key),
+            Slot::ArrayIndex { index, .. } => format!("array index {}", index + 1),
+        }
+    }
+
+    fn get(&self, tree: &Tree) -> Option<NodeId> {
+        match self {
+            Slot::MapKey { map, key } => tree.map_get(*map, key),
+            Slot::ArrayIndex { array, index } => tree.array_get(*array, *index),
+        }
+    }
+
+    fn set(&self, tree: &mut Tree, value: NodeId) -> Result<Option<NodeId>, TreeError> {
+        match self {
+            Slot::MapKey { map, key } => tree.map_insert(*map, key.as_str(), value),
+            Slot::ArrayIndex { array, index } => tree.array_set(*array, *index, value),
+        }
+    }
+}
+
+struct FileContext<'a> {
+    tree: &'a mut Tree,
+    counters: &'a mut HashMap<RemapScope, usize>,
+    remapped: HashMap<RemapKey, usize>,
+}
+
+impl FileContext<'_> {
+    fn assign_line(
+        &mut self,
+        segments: &[Segment],
+        value: &str,
+        loc: &Loc,
+    ) -> Result<(), LoadEvent> {
+        let mut node = self.tree.root();
+        let mut namespace: Option<String> = None;
+        let mut previous_segment: Option<String> = None;
+        let mut page = 0usize;
+
+        for index in 0..segments.len().saturating_sub(1) {
+            let current = &segments[index];
+            let next = &segments[index + 1];
+            let current_raw = current.raw();
+
+            if namespace.is_none() {
+                namespace = Some(current_raw.to_string());
+            }
+            if matches!(namespace.as_deref(), Some("alert") | Some("web")) {
+                namespace = Some(current_raw.to_string());
+            }
+
+            node = if next.is_index() {
+                match current {
+                    Segment::Index { index, .. } => ensure_index_container(
+                        self.tree,
+                        node,
+                        index - 1,
+                        ContainerKind::Array,
+                        loc,
+                    )?,
+                    Segment::Key(key) => {
+                        ensure_child_container(self.tree, node, key, ContainerKind::Array, loc)?
+                    }
+                }
+            } else {
+                match current {
+                    Segment::Index { raw, index } => {
+                        let source_index = *index;
+                        if matches!(
+                            previous_segment.as_deref(),
+                            Some("status") | Some("statistics")
+                        ) {
+                            page = source_index;
+                        }
+                        let namespace_name = namespace.as_deref().unwrap_or("");
+                        let mapped_index =
+                            if should_remap_index(namespace_name, previous_segment.as_deref()) {
+                                self.remap_index(page, namespace_name, raw, loc)?
+                            } else {
+                                source_index
+                            };
+                        ensure_index_container(
+                            self.tree,
+                            node,
+                            mapped_index - 1,
+                            ContainerKind::Map,
+                            loc,
+                        )?
+                    }
+                    Segment::Key(key) => {
+                        ensure_child_container(self.tree, node, key, ContainerKind::Map, loc)?
+                    }
+                }
+            };
+
+            previous_segment = Some(current_raw.to_string());
+        }
+
+        let last = segments
+            .last()
+            .expect("parse_key never returns an empty path");
+        assign_final(self.tree, node, last, value, loc)
+    }
+
+    fn remap_index(
+        &mut self,
+        page: usize,
+        namespace: &str,
+        source_index: &str,
+        loc: &Loc,
+    ) -> Result<usize, LoadEvent> {
+        let scope = RemapScope {
+            page,
+            namespace: namespace.to_string(),
+        };
+        let key = RemapKey {
+            scope: scope.clone(),
+            source_index: source_index.to_string(),
+        };
+        if let Some(existing) = self.remapped.get(&key) {
+            return Ok(*existing);
+        }
+
+        let mapped_index = {
+            let counter = self.counters.entry(scope).or_insert(0);
+            *counter += 1;
+            *counter
+        };
+        self.remapped.insert(key, mapped_index);
+        // Legacy exposes these counters in the dumped configuration as a
+        // sparse numeric array indexed by page.
+        update_counter_tree(self.tree, page, namespace, mapped_index, loc)?;
+        Ok(mapped_index)
+    }
 }
 
 /// Load one or more legacy configuration files, including referenced files.
@@ -137,7 +312,7 @@ where
         });
     }
 
-    let mut loader_state = LoaderState::default();
+    let mut counters = HashMap::new();
     while let Some(item) = queue.pop_front() {
         let bytes = match fs::read(&item.path) {
             Ok(bytes) => bytes,
@@ -157,11 +332,9 @@ where
             }
         };
         let content = String::from_utf8_lossy(&bytes);
-        let mut file_state = FileState::default();
         if let Err(event) = load_file_content(
             &mut tree,
-            &mut loader_state,
-            &mut file_state,
+            &mut counters,
             &item,
             content.as_ref(),
             &mut queue,
@@ -181,18 +354,22 @@ where
 
 fn load_file_content(
     tree: &mut Tree,
-    loader_state: &mut LoaderState,
-    file_state: &mut FileState,
+    counters: &mut HashMap<RemapScope, usize>,
     item: &PendingFile,
     content: &str,
     queue: &mut VecDeque<PendingFile>,
 ) -> Result<(), LoadEvent> {
+    let mut context = FileContext {
+        tree,
+        counters,
+        remapped: HashMap::new(),
+    };
     for (zero_index, line) in content.lines().enumerate() {
         let loc = Loc {
             file: item.display_path.clone(),
             line: zero_index + 1,
         };
-        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+        if is_ignored_line(line) {
             continue;
         }
         if let Some(include_path) = line.strip_prefix("include=") {
@@ -209,9 +386,13 @@ fn load_file_content(
         let key = &line[..equals];
         let value = &line[equals + 1..];
         let segments = parse_key(key, &loc)?;
-        assign_line(tree, loader_state, file_state, &segments, value, &loc)?;
+        context.assign_line(&segments, value, &loc)?;
     }
     Ok(())
+}
+
+fn is_ignored_line(line: &str) -> bool {
+    line.trim().is_empty() || line.trim_start().starts_with('#')
 }
 
 fn handle_include(
@@ -221,15 +402,38 @@ fn handle_include(
     queue: &mut VecDeque<PendingFile>,
 ) -> Result<(), LoadEvent> {
     let path = PathBuf::from(include_path);
-    if !path.is_file() {
-        return Err(LoadEvent {
-            kind: LoadEventKind::MissingInclude,
-            loc: Some(loc.clone()),
-            message: format!(
-                "included configuration file \"{}\" does not exist",
-                include_path
-            ),
-        });
+    match fs::metadata(&path) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => {
+            return Err(LoadEvent {
+                kind: LoadEventKind::InvalidIncludeTarget,
+                loc: Some(loc.clone()),
+                message: format!(
+                    "included configuration file \"{}\" is not a regular file",
+                    include_path
+                ),
+            });
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Err(LoadEvent {
+                kind: LoadEventKind::MissingInclude,
+                loc: Some(loc.clone()),
+                message: format!(
+                    "included configuration file \"{}\" does not exist",
+                    include_path
+                ),
+            });
+        }
+        Err(error) => {
+            return Err(LoadEvent {
+                kind: LoadEventKind::InvalidIncludeTarget,
+                loc: Some(loc.clone()),
+                message: format!(
+                    "included configuration file \"{}\" cannot be accessed because {}",
+                    include_path, error
+                ),
+            });
+        }
     }
 
     let canonical = fs::canonicalize(&path).ok();
@@ -311,83 +515,9 @@ fn parse_key(key: &str, loc: &Loc) -> Result<Vec<Segment>, LoadEvent> {
     Ok(segments)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn assign_line(
-    tree: &mut Tree,
-    loader_state: &mut LoaderState,
-    file_state: &mut FileState,
-    segments: &[Segment],
-    value: &str,
-    loc: &Loc,
-) -> Result<(), LoadEvent> {
-    let mut node = tree.root();
-    let mut root: Option<String> = None;
-    let mut previous: Option<String> = None;
-    let mut page = 0usize;
-
-    for index in 0..segments.len().saturating_sub(1) {
-        let current = &segments[index];
-        let next = &segments[index + 1];
-        let current_raw = current.raw();
-
-        if root.is_none() {
-            root = Some(current_raw.to_string());
-        }
-        if matches!(root.as_deref(), Some("alert") | Some("web")) {
-            root = Some(current_raw.to_string());
-        }
-
-        if next.is_index() {
-            node = if let Segment::Index { index, .. } = current {
-                ensure_index_container(tree, node, index - 1, ContainerKind::Array, loc)?
-            } else {
-                ensure_child_container(tree, node, current_raw, ContainerKind::Array, loc)?
-            };
-        } else {
-            node = if let Segment::Index { index, raw } = current {
-                let index = *index;
-                if matches!(previous.as_deref(), Some("status") | Some("statistics")) {
-                    page = index;
-                }
-                let root_name = root.as_deref().unwrap_or("");
-                let should_remap = matches!(root_name, "addons" | "static" | "dynamic")
-                    || (matches!(root_name, "status" | "statistics")
-                        && matches!(previous.as_deref(), Some("content")));
-
-                let mapped_index = if should_remap {
-                    let remap_key = (page, root_name.to_string(), raw.clone());
-                    if let Some(existing) = file_state.dict.get(&remap_key) {
-                        *existing
-                    } else {
-                        let count = {
-                            let counter = loader_state
-                                .counters
-                                .entry((page, root_name.to_string()))
-                                .or_insert(0);
-                            *counter += 1;
-                            *counter
-                        };
-                        file_state.dict.insert(remap_key, count);
-                        update_counter_tree(tree, page, root_name, count, loc)?;
-                        count
-                    }
-                } else {
-                    index
-                };
-
-                ensure_index_container(tree, node, mapped_index - 1, ContainerKind::Map, loc)?
-            } else {
-                ensure_child_container(tree, node, current_raw, ContainerKind::Map, loc)?
-            };
-        }
-
-        previous = Some(current_raw.to_string());
-    }
-
-    let last = segments
-        .last()
-        .expect("parse_key never returns an empty path");
-    assign_final(tree, node, last, value, loc)
+fn should_remap_index(namespace: &str, previous_segment: Option<&str>) -> bool {
+    matches!(namespace, "addons" | "static" | "dynamic")
+        || (matches!(namespace, "status" | "statistics") && previous_segment == Some("content"))
 }
 
 fn ensure_child_container(
@@ -397,10 +527,7 @@ fn ensure_child_container(
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
-    if !matches!(
-        tree.node(parent).map(|node| &node.kind),
-        Some(NodeKind::Map(_))
-    ) {
+    if !tree.is_map(parent) {
         return Err(shape_conflict(
             format!("key '{}'", key),
             kind.name(),
@@ -408,32 +535,8 @@ fn ensure_child_container(
             loc,
         ));
     }
-
-    if let Some(existing) = tree.map_get(parent, key) {
-        let class = slot_class(tree, existing);
-        if (class == SlotClass::Map && kind == ContainerKind::Map)
-            || (class == SlotClass::Array && kind == ContainerKind::Array)
-        {
-            return Ok(existing);
-        }
-        if matches!(class, SlotClass::Undef | SlotClass::FalsyScalar) {
-            let replacement = kind.alloc(tree, Some(loc.clone()));
-            tree.map_insert(parent, key, replacement)
-                .map_err(|error| tree_failure(error, loc))?;
-            return Ok(replacement);
-        }
-        return Err(shape_conflict(
-            format!("key '{}'", key),
-            kind.name(),
-            class.name(),
-            loc,
-        ));
-    }
-
-    let id = kind.alloc(tree, Some(loc.clone()));
-    tree.map_insert(parent, key, id)
-        .map_err(|error| tree_failure(error, loc))?;
-    Ok(id)
+    let slot = Slot::map_key(parent, key);
+    ensure_container(tree, &slot, kind, loc)
 }
 
 fn ensure_index_container(
@@ -443,10 +546,7 @@ fn ensure_index_container(
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
-    if !matches!(
-        tree.node(array).map(|node| &node.kind),
-        Some(NodeKind::Array(_))
-    ) {
+    if !tree.is_array(array) {
         return Err(shape_conflict(
             format!("array index {}", index + 1),
             kind.name(),
@@ -454,22 +554,29 @@ fn ensure_index_container(
             loc,
         ));
     }
+    let slot = Slot::array_index(array, index);
+    ensure_container(tree, &slot, kind, loc)
+}
 
-    if let Some(existing) = tree.array_get(array, index) {
+fn ensure_container(
+    tree: &mut Tree,
+    slot: &Slot,
+    kind: ContainerKind,
+    loc: &Loc,
+) -> Result<NodeId, LoadEvent> {
+    if let Some(existing) = slot.get(tree) {
         let class = slot_class(tree, existing);
-        if (class == SlotClass::Map && kind == ContainerKind::Map)
-            || (class == SlotClass::Array && kind == ContainerKind::Array)
-        {
+        if class.accepts(kind) {
             return Ok(existing);
         }
-        if matches!(class, SlotClass::Undef | SlotClass::FalsyScalar) {
+        if class.is_replaceable() {
             let replacement = kind.alloc(tree, Some(loc.clone()));
-            tree.array_set(array, index, replacement)
+            slot.set(tree, replacement)
                 .map_err(|error| tree_failure(error, loc))?;
             return Ok(replacement);
         }
         return Err(shape_conflict(
-            format!("array index {}", index + 1),
+            slot.description(),
             kind.name(),
             class.name(),
             loc,
@@ -477,7 +584,7 @@ fn ensure_index_container(
     }
 
     let id = kind.alloc(tree, Some(loc.clone()));
-    tree.array_set(array, index, id)
+    slot.set(tree, id)
         .map_err(|error| tree_failure(error, loc))?;
     Ok(id)
 }
@@ -489,12 +596,9 @@ fn assign_final(
     value: &str,
     loc: &Loc,
 ) -> Result<(), LoadEvent> {
-    match segment {
+    let slot = match segment {
         Segment::Key(key) => {
-            if !matches!(
-                tree.node(parent).map(|node| &node.kind),
-                Some(NodeKind::Map(_))
-            ) {
+            if !tree.is_map(parent) {
                 return Err(shape_conflict(
                     format!("key '{}'", key),
                     "map",
@@ -502,17 +606,10 @@ fn assign_final(
                     loc,
                 ));
             }
-            let scalar =
-                tree.alloc_scalar(value.to_string(), ScalarDisplay::Text, Some(loc.clone()));
-            tree.map_insert(parent, key.as_str(), scalar)
-                .map_err(|error| tree_failure(error, loc))?;
-            Ok(())
+            Slot::map_key(parent, key)
         }
         Segment::Index { index, .. } => {
-            if !matches!(
-                tree.node(parent).map(|node| &node.kind),
-                Some(NodeKind::Array(_))
-            ) {
+            if !tree.is_array(parent) {
                 return Err(shape_conflict(
                     format!("array index {}", index),
                     "array",
@@ -520,19 +617,19 @@ fn assign_final(
                     loc,
                 ));
             }
-            let scalar =
-                tree.alloc_scalar(value.to_string(), ScalarDisplay::Text, Some(loc.clone()));
-            tree.array_set(parent, index - 1, scalar)
-                .map_err(|error| tree_failure(error, loc))?;
-            Ok(())
+            Slot::array_index(parent, index - 1)
         }
-    }
+    };
+    let scalar = tree.alloc_scalar(value.to_string(), ScalarDisplay::Text, Some(loc.clone()));
+    slot.set(tree, scalar)
+        .map_err(|error| tree_failure(error, loc))?;
+    Ok(())
 }
 
 fn update_counter_tree(
     tree: &mut Tree,
     page: usize,
-    root_name: &str,
+    namespace: &str,
     count: usize,
     loc: &Loc,
 ) -> Result<(), LoadEvent> {
@@ -540,7 +637,7 @@ fn update_counter_tree(
     let counter_array = ensure_child_container(tree, root, "counter", ContainerKind::Array, loc)?;
     let page_map = ensure_index_container(tree, counter_array, page, ContainerKind::Map, loc)?;
     let scalar = tree.alloc_scalar(count.to_string(), ScalarDisplay::Number, None);
-    tree.map_insert(page_map, root_name, scalar)
+    tree.map_insert(page_map, namespace, scalar)
         .map_err(|error| tree_failure(error, loc))?;
     Ok(())
 }
@@ -942,6 +1039,31 @@ mod tests {
     }
 
     #[test]
+    fn include_target_that_is_not_a_regular_file_is_reported() {
+        let fixture = TestDir::new("directory-include");
+        fs::create_dir(fixture.path().join("folder")).expect("create included directory");
+        let folder = fixture.path().join("folder");
+        let path = fixture.write("main.conf", &format!("include={}\n", folder.display()));
+        let outcome = load_one(&path);
+        assert_eq!(outcome.events.len(), 1);
+        let event = &outcome.events[0];
+        assert_eq!(event.kind, LoadEventKind::InvalidIncludeTarget);
+        assert_eq!(
+            event.loc,
+            Some(Loc {
+                file: path.to_string_lossy().into_owned(),
+                line: 1,
+            })
+        );
+        assert!(event.message.contains("not a regular file"));
+        assert!(outcome
+            .tree
+            .map_entries(outcome.tree.root())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
     fn include_cycle_is_reported_at_the_offending_include_line() {
         let fixture = TestDir::new("include-cycle");
         let a = fixture.path().join("a.conf");
@@ -1162,7 +1284,7 @@ mod tests {
         let fixture = TestDir::new("statistics-content");
         let first = fixture.write(
             "first.conf",
-            "web.statistics.2.content.5.title=First\ndynamic.1.name=metric\n",
+            "web.statistics.2.content.5.title=First\ndynamic.1.name=load\n",
         );
         let second = fixture.write(
             "second.conf",
@@ -1254,6 +1376,18 @@ mod tests {
                 outcome.events
             );
         }
+    }
+
+    #[test]
+    fn whitespace_only_lines_are_treated_as_blank() {
+        let fixture = TestDir::new("whitespace-lines");
+        let path = fixture.write("whitespace.conf", "   \n\t\ndynamic.1.name=load\n");
+        let outcome = load_one(&path);
+        assert!(outcome.is_ok(), "unexpected events: {:?}", outcome.events);
+        assert_eq!(
+            field_text(&outcome.tree, entry(&outcome.tree, "dynamic", 0), "name"),
+            "load"
+        );
     }
 
     #[test]
