@@ -60,8 +60,14 @@ fn run_interactive_with_temp_etc(
         .env("LANGUAGE", "C")
         .env("LANG", "C")
         .env("LC_CTYPE", "C")
-        .env("PERL_COVERAGE", std::env::var("PERL_COVERAGE").unwrap_or_default())
-        .env("PERL_COVERAGE_DB", std::env::var("PERL_COVERAGE_DB").unwrap_or_default())
+        .env(
+            "PERL_COVERAGE",
+            std::env::var("PERL_COVERAGE").unwrap_or_default(),
+        )
+        .env(
+            "PERL_COVERAGE_DB",
+            std::env::var("PERL_COVERAGE_DB").unwrap_or_default(),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -412,10 +418,7 @@ fn interactive_helper_prints_dynamic_configuration_template() {
             webroot.display()
         ),
     );
-    let input = format!(
-        "\n{}\ny\n(\\d+)\ny\n$1 * 2\ny\nn\n",
-        source.display()
-    );
+    let input = format!("\n{}\ny\n(\\d+)\ny\n$1 * 2\ny\nn\n", source.display());
     let output = run_interactive_with_temp_etc(
         &[
             OsString::from("-c"),

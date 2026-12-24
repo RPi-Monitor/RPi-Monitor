@@ -38,7 +38,10 @@ fn readonly_show_mode_exposes_documented_daemon_defaults() {
         "'timeout' => 5",
         "'sharedmemkey' => 20130906",
     ] {
-        assert!(output.contains(expected), "missing default {expected:?} in {output}");
+        assert!(
+            output.contains(expected),
+            "missing default {expected:?} in {output}"
+        );
     }
 }
 
@@ -53,7 +56,10 @@ fn explicit_daemon_settings_override_defaults() {
         "'delay' => '3'",
         "'timeout' => '15'",
     ] {
-        assert!(output.contains(expected), "missing override {expected:?} in {output}");
+        assert!(
+            output.contains(expected),
+            "missing override {expected:?} in {output}"
+        );
     }
 }
 

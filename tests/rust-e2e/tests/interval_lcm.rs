@@ -11,7 +11,7 @@
 ///   GCD(12, 24, 30) = 6   ≠  LCM(12, 24, 30) = 120.
 use std::ffi::OsString;
 
-use rpimonitor_e2e::{write_config, run, TempDir};
+use rpimonitor_e2e::{run, write_config, TempDir};
 
 /// `test_maxinterval_is_lcm_of_dynamic_intervals` (Python — PERL_AND_RUST)
 #[test]
@@ -47,7 +47,11 @@ fn maxinterval_equals_lcm_of_all_dynamic_intervals() {
     );
 
     let output = run(
-        &[OsString::from("-c"), config.into_os_string(), OsString::from("-s")],
+        &[
+            OsString::from("-c"),
+            config.into_os_string(),
+            OsString::from("-s"),
+        ],
         dir.path(),
     );
 
@@ -103,7 +107,11 @@ fn maxinterval_with_single_dynamic_metric_equals_that_interval() {
     );
 
     let output = run(
-        &[OsString::from("-c"), config.into_os_string(), OsString::from("-s")],
+        &[
+            OsString::from("-c"),
+            config.into_os_string(),
+            OsString::from("-s"),
+        ],
         dir.path(),
     );
     assert!(
@@ -152,7 +160,11 @@ fn maxinterval_of_two_coprime_intervals_equals_their_product() {
     );
 
     let output = run(
-        &[OsString::from("-c"), config.into_os_string(), OsString::from("-s")],
+        &[
+            OsString::from("-c"),
+            config.into_os_string(),
+            OsString::from("-s"),
+        ],
         dir.path(),
     );
     assert!(

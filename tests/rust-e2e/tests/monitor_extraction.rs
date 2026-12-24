@@ -2,7 +2,13 @@ use std::ffi::OsString;
 
 use rpimonitor_e2e::{run, write_config, TempDir};
 
-fn show_dynamic_configuration(source: &str, regexp: &str, postprocess: &str, default: &str, name: &str) -> String {
+fn show_dynamic_configuration(
+    source: &str,
+    regexp: &str,
+    postprocess: &str,
+    default: &str,
+    name: &str,
+) -> String {
     let directory = TempDir::new("rpimonitor-extraction-config");
     let config = write_config(
         directory.path(),
@@ -27,8 +33,7 @@ fn show_dynamic_configuration(source: &str, regexp: &str, postprocess: &str, def
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
-    String::from_utf8(output.stdout)
-        .expect("configuration dump should be UTF-8")
+    String::from_utf8(output.stdout).expect("configuration dump should be UTF-8")
 }
 
 #[test]
@@ -48,7 +53,10 @@ fn multiple_capture_groups_and_postprocessing_rules_are_loaded() {
         "'default' => '0,0'",
         "'name' => 'first,second'",
     ] {
-        assert!(output.contains(expected), "missing {expected:?} in loaded config: {output}");
+        assert!(
+            output.contains(expected),
+            "missing {expected:?} in loaded config: {output}"
+        );
     }
 }
 
@@ -66,7 +74,10 @@ fn matching_expression_and_default_are_kept_in_the_loaded_configuration() {
         output.contains(r"'regexp' => 'value=(\\d+)'"),
         "regexp was not loaded: {output}"
     );
-    assert!(output.contains("'default' => '-1'"), "default was not loaded: {output}");
+    assert!(
+        output.contains("'default' => '-1'"),
+        "default was not loaded: {output}"
+    );
 }
 
 #[test]
@@ -79,5 +90,8 @@ fn arithmetic_postprocessing_expression_is_loaded_without_modification() {
         "scaled,third",
     );
 
-    assert!(output.contains("'postprocess' => '$1*100,$2/3'"), "postprocessing expression was changed: {output}");
+    assert!(
+        output.contains("'postprocess' => '$1*100,$2/3'"),
+        "postprocessing expression was changed: {output}"
+    );
 }

@@ -69,7 +69,11 @@ impl Drop for BackgroundDaemon {
     }
 }
 
-fn wait_for_file_content(path: &std::path::Path, needle: &str, timeout: Duration) -> Option<String> {
+fn wait_for_file_content(
+    path: &std::path::Path,
+    needle: &str,
+    timeout: Duration,
+) -> Option<String> {
     let deadline = Instant::now() + timeout;
     loop {
         if let Ok(content) = fs::read_to_string(path) {
@@ -128,7 +132,11 @@ fn alert_configuration_fields_appear_in_show_dump() {
     );
 
     let output = run(
-        &[OsString::from("-c"), config.into_os_string(), OsString::from("-s")],
+        &[
+            OsString::from("-c"),
+            config.into_os_string(),
+            OsString::from("-s"),
+        ],
         dir.path(),
     );
 
@@ -205,7 +213,9 @@ fn alert_raisecommand_writes_marker_file_when_trigger_fires() {
         ),
     );
     let pid_file = dir.path().join("rpimonitor-alert-raise.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     let output = run(
         &[
@@ -303,7 +313,9 @@ fn alert_fires_when_compound_trigger_conditions_are_all_true() {
         ),
     );
     let pid_file = dir.path().join("rpimonitor-alert-compound.pid");
-    let daemon = BackgroundDaemon { pid_file: pid_file.clone() };
+    let daemon = BackgroundDaemon {
+        pid_file: pid_file.clone(),
+    };
 
     let output = run(
         &[
