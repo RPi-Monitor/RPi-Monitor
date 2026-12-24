@@ -3,8 +3,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::is_legacy_falsy_text;
-use super::tree::{Loc, NodeId, NodeKind, ScalarDisplay, Tree, TreeError};
+use super::tree::{
+    ChildSlot, ContainerKind, ContainerPreparation, Loc, NodeId, ScalarDisplay, Tree, TreeError,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadEventKind {
@@ -76,100 +77,6 @@ impl Segment {
 
     fn is_index(&self) -> bool {
         matches!(self, Segment::Index { .. })
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ContainerKind {
-    Map,
-    Array,
-}
-
-impl ContainerKind {
-    fn name(self) -> &'static str {
-        match self {
-            ContainerKind::Map => "map",
-            ContainerKind::Array => "array",
-        }
-    }
-
-    fn alloc(self, tree: &mut Tree, origin: Option<Loc>) -> NodeId {
-        match self {
-            ContainerKind::Map => tree.alloc_map(origin),
-            ContainerKind::Array => tree.alloc_array(origin),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SlotClass {
-    Map,
-    Array,
-    Undef,
-    FalsyScalar,
-    TruthyScalar,
-}
-
-impl SlotClass {
-    fn name(self) -> &'static str {
-        match self {
-            SlotClass::Map => "map",
-            SlotClass::Array => "array",
-            SlotClass::Undef => "undef",
-            SlotClass::FalsyScalar => "falsy scalar",
-            SlotClass::TruthyScalar => "scalar",
-        }
-    }
-
-    fn accepts(self, kind: ContainerKind) -> bool {
-        matches!(
-            (self, kind),
-            (SlotClass::Map, ContainerKind::Map) | (SlotClass::Array, ContainerKind::Array)
-        )
-    }
-
-    fn is_replaceable(self) -> bool {
-        matches!(self, SlotClass::Undef | SlotClass::FalsyScalar)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Slot {
-    MapKey { map: NodeId, key: String },
-    ArrayIndex { array: NodeId, index: usize },
-}
-
-impl Slot {
-    fn map_key(map: NodeId, key: &str) -> Self {
-        Self::MapKey {
-            map,
-            key: key.to_string(),
-        }
-    }
-
-    fn array_index(array: NodeId, index: usize) -> Self {
-        Self::ArrayIndex { array, index }
-    }
-
-    fn description(&self) -> String {
-        match self {
-            Slot::MapKey { key, .. } => format!("key '{}'", key),
-            Slot::ArrayIndex { index, .. } => format!("array index {}", index + 1),
-        }
-    }
-
-    fn get(&self, tree: &Tree) -> Option<NodeId> {
-        match self {
-            Slot::MapKey { map, key } => tree.map_get(*map, key),
-            Slot::ArrayIndex { array, index } => tree.array_get(*array, *index),
-        }
-    }
-
-    fn set(&self, tree: &mut Tree, value: NodeId) -> Result<Option<NodeId>, TreeError> {
-        match self {
-            Slot::MapKey { map, key } => tree.map_insert(*map, key.as_str(), value),
-            Slot::ArrayIndex { array, index } => tree.array_set(*array, *index, value),
-        }
     }
 }
 
@@ -535,12 +442,12 @@ fn ensure_child_container(
         return Err(shape_conflict(
             format!("key '{}'", key),
             kind.name(),
-            kind_name(tree, parent),
+            tree.shape_name(parent),
             loc,
         ));
     }
-    let slot = Slot::map_key(parent, key);
-    ensure_container(tree, &slot, kind, loc)
+    let slot = ChildSlot::map_key(parent, key);
+    prepare_container(tree, &slot, kind, loc)
 }
 
 fn ensure_index_container(
@@ -554,43 +461,32 @@ fn ensure_index_container(
         return Err(shape_conflict(
             format!("array index {}", index + 1),
             kind.name(),
-            kind_name(tree, array),
+            tree.shape_name(array),
             loc,
         ));
     }
-    let slot = Slot::array_index(array, index);
-    ensure_container(tree, &slot, kind, loc)
+    let slot = ChildSlot::array_index(array, index);
+    prepare_container(tree, &slot, kind, loc)
 }
 
-fn ensure_container(
+fn prepare_container(
     tree: &mut Tree,
-    slot: &Slot,
+    slot: &ChildSlot,
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
-    if let Some(existing) = slot.get(tree) {
-        let class = slot_class(tree, existing).map_err(|error| tree_failure(error, loc))?;
-        if class.accepts(kind) {
-            return Ok(existing);
-        }
-        if class.is_replaceable() {
-            let replacement = kind.alloc(tree, Some(loc.clone()));
-            slot.set(tree, replacement)
-                .map_err(|error| tree_failure(error, loc))?;
-            return Ok(replacement);
-        }
-        return Err(shape_conflict(
-            slot.description(),
+    match tree
+        .ensure_container(slot, kind, Some(loc.clone()))
+        .map_err(|error| tree_failure(error, loc))?
+    {
+        ContainerPreparation::Ready(id) => Ok(id),
+        ContainerPreparation::Conflict(class) => Err(shape_conflict(
+            slot.to_string(),
             kind.name(),
             class.name(),
             loc,
-        ));
+        )),
     }
-
-    let id = kind.alloc(tree, Some(loc.clone()));
-    slot.set(tree, id)
-        .map_err(|error| tree_failure(error, loc))?;
-    Ok(id)
 }
 
 fn assign_final(
@@ -606,26 +502,26 @@ fn assign_final(
                 return Err(shape_conflict(
                     format!("key '{}'", key),
                     "map",
-                    kind_name(tree, parent),
+                    tree.shape_name(parent),
                     loc,
                 ));
             }
-            Slot::map_key(parent, key)
+            ChildSlot::map_key(parent, key.as_str())
         }
         Segment::Index { index, .. } => {
             if !tree.is_array(parent) {
                 return Err(shape_conflict(
                     format!("array index {}", index),
                     "array",
-                    kind_name(tree, parent),
+                    tree.shape_name(parent),
                     loc,
                 ));
             }
-            Slot::array_index(parent, index - 1)
+            ChildSlot::array_index(parent, index - 1)
         }
     };
     let scalar = tree.alloc_scalar(value.to_string(), ScalarDisplay::Text, Some(loc.clone()));
-    slot.set(tree, scalar)
+    tree.slot_set(&slot, scalar)
         .map_err(|error| tree_failure(error, loc))?;
     Ok(())
 }
@@ -644,27 +540,6 @@ fn update_counter_tree(
     tree.map_insert(page_map, namespace, scalar)
         .map_err(|error| tree_failure(error, loc))?;
     Ok(())
-}
-
-fn slot_class(tree: &Tree, id: NodeId) -> Result<SlotClass, TreeError> {
-    let node = tree.node(id).ok_or(TreeError::InvalidNode(id))?;
-    Ok(match &node.kind {
-        NodeKind::Map(_) => SlotClass::Map,
-        NodeKind::Array(_) => SlotClass::Array,
-        NodeKind::Undef => SlotClass::Undef,
-        NodeKind::Scalar(scalar) if is_legacy_falsy_text(&scalar.text) => SlotClass::FalsyScalar,
-        NodeKind::Scalar(_) => SlotClass::TruthyScalar,
-    })
-}
-
-fn kind_name(tree: &Tree, id: NodeId) -> &'static str {
-    match tree.node(id).map(|node| &node.kind) {
-        Some(NodeKind::Map(_)) => "map",
-        Some(NodeKind::Array(_)) => "array",
-        Some(NodeKind::Scalar(_)) => "scalar",
-        Some(NodeKind::Undef) => "undef",
-        None => "missing node",
-    }
 }
 
 fn shape_conflict(context: String, expected: &str, found: &str, loc: &Loc) -> LoadEvent {
@@ -689,7 +564,7 @@ fn tree_failure(error: TreeError, loc: &Loc) -> LoadEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::tree::{NodeKind, ScalarDisplay};
+    use crate::config::tree::ScalarDisplay;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_FIXTURE_ID: AtomicUsize = AtomicUsize::new(0);
@@ -763,25 +638,22 @@ mod tests {
         display: ScalarDisplay,
         loc: Option<(&str, usize)>,
     ) {
-        let node = tree.node(id).expect("scalar node exists");
-        match &node.kind {
-            NodeKind::Scalar(scalar) => {
-                assert_eq!(scalar.text, text);
-                assert_eq!(scalar.display, display);
-            }
-            other => panic!("expected scalar, found {:?}", other),
-        }
+        let scalar = tree
+            .scalar(id)
+            .unwrap_or_else(|| panic!("expected scalar, found {:?}", tree.view(id)));
+        assert_eq!(scalar.text, text);
+        assert_eq!(scalar.display, display);
         match loc {
             Some((file, line)) => {
                 assert_eq!(
-                    node.origin,
-                    Some(Loc {
+                    tree.origin(id),
+                    Some(&Loc {
                         file: file.to_string(),
                         line
                     })
                 );
             }
-            None => assert_eq!(node.origin, None),
+            None => assert_eq!(tree.origin(id), None),
         }
     }
 
@@ -870,14 +742,8 @@ mod tests {
         let first_status = tree.array_get(status, 0).unwrap();
         let content = tree.map_get(first_status, "content").unwrap();
         let nested = tree.array_get(content, 0).unwrap();
-        assert!(matches!(
-            tree.node(nested).unwrap().kind,
-            NodeKind::Array(_)
-        ));
-        let nested = match &tree.node(nested).unwrap().kind {
-            NodeKind::Array(items) => items,
-            _ => unreachable!(),
-        };
+        assert!(tree.is_array(nested));
+        let nested = tree.array_items(nested).unwrap();
         assert_eq!(nested.len(), 2);
         assert_eq!(tree.scalar_text(nested[0].unwrap()), Some("First detail"));
         assert_eq!(tree.scalar_text(nested[1].unwrap()), Some("Second detail"));
@@ -1331,7 +1197,7 @@ mod tests {
         let entry = entry(tree, "dynamic", 0);
         for field in ["interval", "default"] {
             let id = tree.map_get(entry, field).unwrap();
-            assert_eq!(tree.scalar(id).unwrap().display, ScalarDisplay::Text);
+            assert_eq!(tree.scalar_display(id), Some(ScalarDisplay::Text));
         }
         assert_eq!(field_text(tree, entry, "default"), "0");
     }
@@ -1395,11 +1261,5 @@ mod tests {
         assert!(outcome.is_ok());
         let tree = &outcome.tree;
         assert!(tree.map_entries(tree.root()).unwrap().is_empty());
-    }
-
-    #[test]
-    fn slot_class_rejects_invalid_node_ids() {
-        let tree = Tree::new();
-        assert_eq!(slot_class(&tree, 42), Err(TreeError::InvalidNode(42)));
     }
 }
