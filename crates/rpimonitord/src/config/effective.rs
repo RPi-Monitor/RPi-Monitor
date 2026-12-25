@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::fmt;
 
 use super::tree::{
-    ContainerKind, Loc, NodeId, NodeShape, NodeView, ScalarDisplay, Tree, Truthiness,
+    ChildSlot, ContainerIntent, ContainerKind, ContainerPreparation, Loc, NodeId, NodeShape,
+    NodeView, ScalarDisplay, Tree, Truthiness,
 };
 
 const DAEMON_DEFAULTS: [(&str, &str, ScalarDisplay); 14] = [
@@ -401,12 +402,16 @@ fn is_falsy_node(tree: &Tree, id: NodeId) -> bool {
 fn ensure_child(tree: &mut Tree, parent: NodeId, key: &str, kind: ContainerKind) -> Option<NodeId> {
     // Invariant: callers only address the root or containers previously
     // checked by `ensure_child`.
-    let result = tree.ensure_child_container(parent, key, kind, None);
+    let slot = ChildSlot::map_key(parent, key);
+    let result = tree.prepare_container(&slot, kind, ContainerIntent::PreserveIncompatible, None);
     debug_assert!(
         result.is_ok(),
         "resolved configuration container {parent} must accept child '{key}'"
     );
-    result.ok().flatten()
+    match result.ok()? {
+        ContainerPreparation::Ready(id) => Some(id),
+        ContainerPreparation::Preserved(_) | ContainerPreparation::Conflict(_) => None,
+    }
 }
 
 fn build_menu(
@@ -1345,6 +1350,7 @@ mod tests {
             ScalarDisplay::Text,
             None,
         );
+        let addons = put_scalar(&mut tree, web, "addons", "0", ScalarDisplay::Text, None);
 
         let resolved = resolve_tree(tree, &ResolveContext::new("version"));
         let root = resolved.root();
@@ -1360,6 +1366,8 @@ mod tests {
         assert_eq!(resolved.scalar_text(page), Some("invalid"));
         assert_eq!(resolved.map_get(web, "status"), Some(status));
         assert_eq!(resolved.scalar_text(status), Some("invalid"));
+        assert_eq!(resolved.map_get(web, "addons"), Some(addons));
+        assert_eq!(resolved.scalar_text(addons), Some("0"));
         assert_eq!(
             row(&resolved, root, "maxinterval"),
             ("1".to_string(), ScalarDisplay::Number)

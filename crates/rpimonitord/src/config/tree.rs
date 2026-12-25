@@ -116,10 +116,6 @@ impl ContainerKind {
         }
     }
 
-    fn matches(self, shape: NodeShape) -> bool {
-        self.shape() == shape
-    }
-
     fn alloc(self, tree: &mut Tree, origin: Option<Loc>) -> NodeId {
         match self {
             Self::Map => tree.alloc_map(origin),
@@ -173,11 +169,52 @@ impl fmt::Display for ChildSlot {
     }
 }
 
-/// Result of preparing a slot as a container.
+impl ChildSlot {
+    fn parent(&self) -> NodeId {
+        match self {
+            Self::MapKey { map, .. } => *map,
+            Self::ArrayIndex { array, .. } => *array,
+        }
+    }
+
+    fn parent_kind(&self) -> ContainerKind {
+        match self {
+            Self::MapKey { .. } => ContainerKind::Map,
+            Self::ArrayIndex { .. } => ContainerKind::Array,
+        }
+    }
+}
+
+/// Policy for preparing a slot as a container.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContainerIntent {
+    /// Replace absent, `undef`, or legacy-falsy scalar slots and report any
+    /// other incompatible shape as a conflict.
+    ReplaceLegacyFalsy,
+    /// Create only absent slots and preserve every existing incompatible shape.
+    PreserveIncompatible,
+}
+
+/// Structured details of an incompatible slot found while preparing a container.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerConflict {
+    /// Slot whose parent or existing value does not match the requested container.
+    pub slot: ChildSlot,
+    /// Container kind the caller requested.
+    pub expected: ContainerKind,
+    /// Legacy class of the conflicting parent or slot value.
+    pub found: NodeClass,
+}
+
+/// Result of preparing a slot as a container.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContainerPreparation {
+    /// The slot already held the requested container or now holds a new one.
     Ready(NodeId),
-    Conflict(NodeClass),
+    /// An existing incompatible shape was preserved under [`ContainerIntent::PreserveIncompatible`].
+    Preserved(NodeId),
+    /// A shape conflict was found under [`ContainerIntent::ReplaceLegacyFalsy`].
+    Conflict(ContainerConflict),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,6 +231,27 @@ enum NodeKind {
     Array(Vec<Option<NodeId>>),
     Scalar(Scalar),
     Undef,
+}
+
+impl NodeKind {
+    fn shape(&self) -> NodeShape {
+        match self {
+            Self::Map(_) => NodeShape::Map,
+            Self::Array(_) => NodeShape::Array,
+            Self::Scalar(_) => NodeShape::Scalar,
+            Self::Undef => NodeShape::Undef,
+        }
+    }
+
+    fn class(&self) -> NodeClass {
+        match self {
+            Self::Map(_) => NodeClass::Map,
+            Self::Array(_) => NodeClass::Array,
+            Self::Undef => NodeClass::Undef,
+            Self::Scalar(scalar) if is_legacy_falsy_text(&scalar.text) => NodeClass::FalsyScalar,
+            Self::Scalar(_) => NodeClass::TruthyScalar,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,6 +274,12 @@ pub enum TreeError {
     InvalidNode(NodeId),
     NotAMap(NodeId),
     NotAnArray(NodeId),
+    /// A slot parent exists but is not the container kind required by the slot.
+    SlotParent {
+        slot: ChildSlot,
+        expected: ContainerKind,
+        found: NodeShape,
+    },
 }
 
 impl fmt::Display for TreeError {
@@ -224,6 +288,17 @@ impl fmt::Display for TreeError {
             TreeError::InvalidNode(id) => write!(f, "invalid configuration node {}", id),
             TreeError::NotAMap(id) => write!(f, "configuration node {} is not a map", id),
             TreeError::NotAnArray(id) => write!(f, "configuration node {} is not an array", id),
+            TreeError::SlotParent {
+                slot,
+                expected,
+                found,
+            } => write!(
+                f,
+                "configuration slot {} requires a {} parent but found {}",
+                slot,
+                expected.name(),
+                found.name()
+            ),
         }
     }
 }
@@ -259,16 +334,7 @@ impl Tree {
     }
 
     pub fn shape(&self, id: NodeId) -> Option<NodeShape> {
-        self.node(id).map(|node| match &node.kind {
-            NodeKind::Map(_) => NodeShape::Map,
-            NodeKind::Array(_) => NodeShape::Array,
-            NodeKind::Scalar(_) => NodeShape::Scalar,
-            NodeKind::Undef => NodeShape::Undef,
-        })
-    }
-
-    pub fn shape_name(&self, id: NodeId) -> &'static str {
-        self.shape(id).map_or("missing node", NodeShape::name)
+        self.node(id).map(|node| node.kind.shape())
     }
 
     pub fn view(&self, id: NodeId) -> Option<NodeView<'_>> {
@@ -284,15 +350,7 @@ impl Tree {
     }
 
     pub fn node_class(&self, id: NodeId) -> Option<NodeClass> {
-        Some(match self.shape(id)? {
-            NodeShape::Map => NodeClass::Map,
-            NodeShape::Array => NodeClass::Array,
-            NodeShape::Undef => NodeClass::Undef,
-            NodeShape::Scalar => match self.legacy_truthiness(id)? {
-                Truthiness::Falsy => NodeClass::FalsyScalar,
-                Truthiness::Truthy => NodeClass::TruthyScalar,
-            },
-        })
+        self.node(id).map(|node| node.kind.class())
     }
 
     pub fn legacy_truthiness(&self, id: NodeId) -> Option<Truthiness> {
@@ -469,38 +527,98 @@ impl Tree {
         }
     }
 
+    /// Write `value` into `slot` after validating its parent kind.
+    ///
+    /// A missing parent returns [`TreeError::InvalidNode`]; an existing parent
+    /// of the wrong container kind returns [`TreeError::SlotParent`].
     pub fn slot_set(
         &mut self,
         slot: &ChildSlot,
         value: NodeId,
     ) -> Result<Option<NodeId>, TreeError> {
+        self.validate_slot_parent(slot)?;
         match slot {
             ChildSlot::MapKey { map, key } => self.map_insert(*map, key.as_str(), value),
             ChildSlot::ArrayIndex { array, index } => self.array_set(*array, *index, value),
         }
     }
 
-    /// Prepare `slot` as a container of `kind`.
+    /// Allocate a scalar and write it into `slot` once its parent is validated.
     ///
-    /// Missing slots are created, matching containers are reused, and legacy
-    /// falsy values (`undef`, `""`, `"0"`) are replaced by the container.
-    /// Other shapes are preserved and reported as a conflict.
-    pub fn ensure_container(
+    /// The scalar is not allocated when the parent is missing or has the wrong
+    /// container kind, preserving the tree unchanged on [`TreeError`].
+    pub fn slot_set_scalar(
+        &mut self,
+        slot: &ChildSlot,
+        text: impl Into<String>,
+        display: ScalarDisplay,
+        origin: Option<Loc>,
+    ) -> Result<Option<NodeId>, TreeError> {
+        self.validate_slot_parent(slot)?;
+        let scalar = self.alloc_scalar(text, display, origin);
+        self.slot_set(slot, scalar)
+    }
+
+    /// Prepare `slot` as a container of `kind` according to `intent`.
+    ///
+    /// Missing slots are created and matching containers are reused. Under
+    /// [`ContainerIntent::ReplaceLegacyFalsy`], `undef` and legacy-falsy scalar
+    /// values (`""`, `"0"`) are replaced while every other incompatible shape,
+    /// including a wrong-kind parent, is reported as a
+    /// [`ContainerPreparation::Conflict`]. Under
+    /// [`ContainerIntent::PreserveIncompatible`], every existing incompatible
+    /// shape is left untouched and reported as [`ContainerPreparation::Preserved`],
+    /// while a wrong-kind parent returns [`TreeError::SlotParent`]. A missing
+    /// parent returns [`TreeError::InvalidNode`].
+    pub fn prepare_container(
         &mut self,
         slot: &ChildSlot,
         kind: ContainerKind,
+        intent: ContainerIntent,
         origin: Option<Loc>,
     ) -> Result<ContainerPreparation, TreeError> {
-        self.validate_slot_parent(slot)?;
+        let parent = slot.parent();
+        let parent_kind = slot.parent_kind();
+        let Some(parent_node) = self.node(parent) else {
+            return Err(TreeError::InvalidNode(parent));
+        };
+        if parent_node.kind.shape() != parent_kind.shape() {
+            return match intent {
+                ContainerIntent::ReplaceLegacyFalsy => {
+                    Ok(ContainerPreparation::Conflict(ContainerConflict {
+                        slot: slot.clone(),
+                        expected: kind,
+                        found: parent_node.kind.class(),
+                    }))
+                }
+                ContainerIntent::PreserveIncompatible => Err(TreeError::SlotParent {
+                    slot: slot.clone(),
+                    expected: parent_kind,
+                    found: parent_node.kind.shape(),
+                }),
+            };
+        }
         if let Some(existing) = self.slot_get(slot) {
-            let class = self
-                .node_class(existing)
-                .ok_or(TreeError::InvalidNode(existing))?;
+            let Some(existing_node) = self.node(existing) else {
+                return Err(TreeError::InvalidNode(existing));
+            };
+            let class = existing_node.kind.class();
             if class.accepts(kind) {
                 return Ok(ContainerPreparation::Ready(existing));
             }
-            if !class.is_replaceable() {
-                return Ok(ContainerPreparation::Conflict(class));
+            match intent {
+                ContainerIntent::PreserveIncompatible => {
+                    return Ok(ContainerPreparation::Preserved(existing));
+                }
+                ContainerIntent::ReplaceLegacyFalsy => {
+                    if !class.is_replaceable() {
+                        return Ok(ContainerPreparation::Conflict(ContainerConflict {
+                            slot: slot.clone(),
+                            expected: kind,
+                            found: class,
+                        }));
+                    }
+                }
             }
         }
         let container = kind.alloc(self, origin);
@@ -508,52 +626,17 @@ impl Tree {
         Ok(ContainerPreparation::Ready(container))
     }
 
-    /// Return the map child of `kind`, creating it when absent.
-    ///
-    /// Unlike [`Tree::ensure_container`], resolution preserves any existing
-    /// child of another shape for validation instead of replacing legacy-falsy
-    /// scalars, and yields `None` for it.
-    pub fn ensure_child_container(
-        &mut self,
-        parent: NodeId,
-        key: &str,
-        kind: ContainerKind,
-        origin: Option<Loc>,
-    ) -> Result<Option<NodeId>, TreeError> {
-        match self.node(parent) {
-            None => return Err(TreeError::InvalidNode(parent)),
-            Some(node) if !matches!(node.kind, NodeKind::Map(_)) => {
-                return Err(TreeError::NotAMap(parent));
-            }
-            Some(_) => {}
-        }
-        if let Some(existing) = self.map_get(parent, key) {
-            let shape = self
-                .shape(existing)
-                .ok_or(TreeError::InvalidNode(existing))?;
-            return Ok(kind.matches(shape).then_some(existing));
-        }
-        let container = kind.alloc(self, origin);
-        self.map_insert(parent, key, container)?;
-        Ok(Some(container))
-    }
-
     fn validate_slot_parent(&self, slot: &ChildSlot) -> Result<(), TreeError> {
-        match slot {
-            ChildSlot::MapKey { map, .. } => match self.node(*map) {
-                None => Err(TreeError::InvalidNode(*map)),
-                Some(node) if !matches!(node.kind, NodeKind::Map(_)) => {
-                    Err(TreeError::NotAMap(*map))
-                }
-                Some(_) => Ok(()),
-            },
-            ChildSlot::ArrayIndex { array, .. } => match self.node(*array) {
-                None => Err(TreeError::InvalidNode(*array)),
-                Some(node) if !matches!(node.kind, NodeKind::Array(_)) => {
-                    Err(TreeError::NotAnArray(*array))
-                }
-                Some(_) => Ok(()),
-            },
+        let parent = slot.parent();
+        let expected = slot.parent_kind();
+        match self.node(parent) {
+            None => Err(TreeError::InvalidNode(parent)),
+            Some(node) if node.kind.shape() != expected.shape() => Err(TreeError::SlotParent {
+                slot: slot.clone(),
+                expected,
+                found: node.kind.shape(),
+            }),
+            Some(_) => Ok(()),
         }
     }
 }
@@ -695,7 +778,6 @@ mod tests {
         assert!(!NodeClass::TruthyScalar.is_replaceable());
         assert_eq!(NodeClass::FalsyScalar.name(), "falsy scalar");
         assert_eq!(NodeShape::Undef.name(), "undef");
-        assert_eq!(tree.shape_name(tree.node_count()), "missing node");
     }
 
     #[test]
@@ -764,20 +846,33 @@ mod tests {
     }
 
     #[test]
-    fn ensure_container_replaces_only_legacy_falsy_values() {
+    fn prepare_container_replaces_only_legacy_falsy_under_strict_intent() {
         let mut tree = Tree::new();
         let root = tree.root();
         let origin = Some(Loc::new("test.conf", 4));
 
         let map_slot = ChildSlot::map_key(root, "daemon");
-        let daemon = match tree.ensure_container(&map_slot, ContainerKind::Map, origin.clone()) {
-            Ok(ContainerPreparation::Ready(id)) => id,
+        let daemon = match tree
+            .prepare_container(
+                &map_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                origin.clone(),
+            )
+            .unwrap()
+        {
+            ContainerPreparation::Ready(id) => id,
             other => panic!("unexpected preparation: {:?}", other),
         };
         assert_eq!(tree.slot_get(&map_slot), Some(daemon));
         assert_eq!(tree.origin(daemon), origin.as_ref());
         assert_eq!(
-            tree.ensure_container(&map_slot, ContainerKind::Map, None),
+            tree.prepare_container(
+                &map_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
+            ),
             Ok(ContainerPreparation::Ready(daemon))
         );
 
@@ -785,12 +880,16 @@ mod tests {
         tree.map_insert(daemon, "falsy", falsy).unwrap();
         let falsy_slot = ChildSlot::map_key(daemon, "falsy");
         let replacement_origin = Some(Loc::new("test.conf", 5));
-        let replacement = match tree.ensure_container(
-            &falsy_slot,
-            ContainerKind::Array,
-            replacement_origin.clone(),
-        ) {
-            Ok(ContainerPreparation::Ready(id)) => id,
+        let replacement = match tree
+            .prepare_container(
+                &falsy_slot,
+                ContainerKind::Array,
+                ContainerIntent::ReplaceLegacyFalsy,
+                replacement_origin.clone(),
+            )
+            .unwrap()
+        {
+            ContainerPreparation::Ready(id) => id,
             other => panic!("unexpected preparation: {:?}", other),
         };
         assert_ne!(replacement, falsy);
@@ -800,8 +899,16 @@ mod tests {
         let undef = tree.alloc_undef(None);
         tree.map_insert(daemon, "undef", undef).unwrap();
         let undef_slot = ChildSlot::map_key(daemon, "undef");
-        let map = match tree.ensure_container(&undef_slot, ContainerKind::Map, None) {
-            Ok(ContainerPreparation::Ready(id)) => id,
+        let map = match tree
+            .prepare_container(
+                &undef_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
+            )
+            .unwrap()
+        {
+            ContainerPreparation::Ready(id) => id,
             other => panic!("unexpected preparation: {:?}", other),
         };
         assert!(tree.is_map(map));
@@ -810,8 +917,17 @@ mod tests {
         tree.map_insert(daemon, "truthy", truthy).unwrap();
         let truthy_slot = ChildSlot::map_key(daemon, "truthy");
         assert_eq!(
-            tree.ensure_container(&truthy_slot, ContainerKind::Map, None),
-            Ok(ContainerPreparation::Conflict(NodeClass::TruthyScalar))
+            tree.prepare_container(
+                &truthy_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
+            ),
+            Ok(ContainerPreparation::Conflict(ContainerConflict {
+                slot: truthy_slot.clone(),
+                expected: ContainerKind::Map,
+                found: NodeClass::TruthyScalar,
+            }))
         );
         assert_eq!(tree.map_get(daemon, "truthy"), Some(truthy));
 
@@ -819,8 +935,17 @@ mod tests {
         tree.map_insert(daemon, "array", array).unwrap();
         let array_slot = ChildSlot::map_key(daemon, "array");
         assert_eq!(
-            tree.ensure_container(&array_slot, ContainerKind::Map, None),
-            Ok(ContainerPreparation::Conflict(NodeClass::Array))
+            tree.prepare_container(
+                &array_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
+            ),
+            Ok(ContainerPreparation::Conflict(ContainerConflict {
+                slot: array_slot.clone(),
+                expected: ContainerKind::Map,
+                found: NodeClass::Array,
+            }))
         );
         assert_eq!(tree.map_get(daemon, "array"), Some(array));
 
@@ -828,8 +953,16 @@ mod tests {
         let falsy_item = tree.alloc_scalar("", ScalarDisplay::Text, None);
         tree.array_push(items, falsy_item).unwrap();
         let item_slot = ChildSlot::array_index(items, 0);
-        let item_map = match tree.ensure_container(&item_slot, ContainerKind::Map, None) {
-            Ok(ContainerPreparation::Ready(id)) => id,
+        let item_map = match tree
+            .prepare_container(
+                &item_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
+            )
+            .unwrap()
+        {
+            ContainerPreparation::Ready(id) => id,
             other => panic!("unexpected preparation: {:?}", other),
         };
         assert_ne!(item_map, falsy_item);
@@ -838,73 +971,261 @@ mod tests {
     }
 
     #[test]
-    fn ensure_container_rejects_invalid_or_wrong_kind_slot_parents() {
+    fn prepare_container_reports_parent_conflicts_and_invalid_parents() {
         let mut tree = Tree::new();
         let scalar = tree.alloc_scalar("value", ScalarDisplay::Text, None);
-
+        let key_slot = ChildSlot::map_key(scalar, "key");
         assert_eq!(
-            tree.ensure_container(&ChildSlot::map_key(scalar, "key"), ContainerKind::Map, None),
-            Err(TreeError::NotAMap(scalar))
-        );
-        assert_eq!(
-            tree.ensure_container(
-                &ChildSlot::array_index(scalar, 0),
+            tree.prepare_container(
+                &key_slot,
                 ContainerKind::Array,
-                None
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
             ),
-            Err(TreeError::NotAnArray(scalar))
+            Ok(ContainerPreparation::Conflict(ContainerConflict {
+                slot: key_slot.clone(),
+                expected: ContainerKind::Array,
+                found: NodeClass::TruthyScalar,
+            }))
         );
+
+        let array_slot = ChildSlot::array_index(scalar, 0);
         assert_eq!(
-            tree.ensure_container(
-                &ChildSlot::map_key(tree.node_count(), "key"),
+            tree.prepare_container(
+                &array_slot,
                 ContainerKind::Map,
-                None
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
+            ),
+            Ok(ContainerPreparation::Conflict(ContainerConflict {
+                slot: array_slot.clone(),
+                expected: ContainerKind::Map,
+                found: NodeClass::TruthyScalar,
+            }))
+        );
+
+        let root = tree.root();
+        let root_array_slot = ChildSlot::array_index(root, 0);
+        assert_eq!(
+            tree.prepare_container(
+                &root_array_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
+            ),
+            Ok(ContainerPreparation::Conflict(ContainerConflict {
+                slot: root_array_slot.clone(),
+                expected: ContainerKind::Map,
+                found: NodeClass::Map,
+            }))
+        );
+
+        let missing_key_slot = ChildSlot::map_key(tree.node_count(), "key");
+        assert_eq!(
+            tree.prepare_container(
+                &missing_key_slot,
+                ContainerKind::Map,
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
             ),
             Err(TreeError::InvalidNode(tree.node_count()))
         );
+        let missing_array_slot = ChildSlot::array_index(tree.node_count(), 0);
         assert_eq!(
-            tree.ensure_container(
-                &ChildSlot::array_index(tree.node_count(), 0),
+            tree.prepare_container(
+                &missing_array_slot,
                 ContainerKind::Array,
-                None
+                ContainerIntent::ReplaceLegacyFalsy,
+                None,
             ),
             Err(TreeError::InvalidNode(tree.node_count()))
         );
     }
 
     #[test]
-    fn ensure_child_container_creates_matching_children_and_preserves_other_shapes() {
+    fn prepare_container_preserves_incompatible_shapes_under_resolution_intent() {
         let mut tree = Tree::new();
         let root = tree.root();
         let origin = Some(Loc::new("test.conf", 3));
-        let created = tree
-            .ensure_child_container(root, "web", ContainerKind::Map, origin.clone())
+        let web_slot = ChildSlot::map_key(root, "web");
+        let created = match tree
+            .prepare_container(
+                &web_slot,
+                ContainerKind::Map,
+                ContainerIntent::PreserveIncompatible,
+                origin.clone(),
+            )
             .unwrap()
-            .unwrap();
+        {
+            ContainerPreparation::Ready(id) => id,
+            other => panic!("unexpected preparation: {:?}", other),
+        };
         assert!(tree.is_map(created));
         assert_eq!(tree.map_get(root, "web"), Some(created));
         assert_eq!(tree.origin(created), origin.as_ref());
-
-        let reused = tree
-            .ensure_child_container(root, "web", ContainerKind::Map, None)
-            .unwrap();
-        assert_eq!(reused, Some(created));
+        assert_eq!(
+            tree.prepare_container(
+                &web_slot,
+                ContainerKind::Map,
+                ContainerIntent::PreserveIncompatible,
+                None,
+            ),
+            Ok(ContainerPreparation::Ready(created))
+        );
 
         let scalar = tree.alloc_scalar("value", ScalarDisplay::Text, None);
         tree.map_insert(root, "scalar", scalar).unwrap();
+        let scalar_slot = ChildSlot::map_key(root, "scalar");
         assert_eq!(
-            tree.ensure_child_container(root, "scalar", ContainerKind::Array, None),
-            Ok(None)
+            tree.prepare_container(
+                &scalar_slot,
+                ContainerKind::Array,
+                ContainerIntent::PreserveIncompatible,
+                None,
+            ),
+            Ok(ContainerPreparation::Preserved(scalar))
         );
         assert_eq!(tree.map_get(root, "scalar"), Some(scalar));
 
-        let not_a_map = tree
-            .ensure_child_container(scalar, "child", ContainerKind::Map, None)
-            .unwrap_err();
-        assert_eq!(not_a_map, TreeError::NotAMap(scalar));
-        let invalid = tree
-            .ensure_child_container(tree.node_count(), "child", ContainerKind::Map, None)
-            .unwrap_err();
-        assert_eq!(invalid, TreeError::InvalidNode(tree.node_count()));
+        let falsy = tree.alloc_scalar("0", ScalarDisplay::Text, None);
+        tree.map_insert(root, "falsy", falsy).unwrap();
+        let falsy_slot = ChildSlot::map_key(root, "falsy");
+        assert_eq!(
+            tree.prepare_container(
+                &falsy_slot,
+                ContainerKind::Map,
+                ContainerIntent::PreserveIncompatible,
+                None,
+            ),
+            Ok(ContainerPreparation::Preserved(falsy))
+        );
+        assert_eq!(tree.map_get(root, "falsy"), Some(falsy));
+
+        let array = tree.alloc_array(None);
+        tree.map_insert(root, "array", array).unwrap();
+        let array_slot = ChildSlot::map_key(root, "array");
+        assert_eq!(
+            tree.prepare_container(
+                &array_slot,
+                ContainerKind::Map,
+                ContainerIntent::PreserveIncompatible,
+                None,
+            ),
+            Ok(ContainerPreparation::Preserved(array))
+        );
+        assert_eq!(tree.map_get(root, "array"), Some(array));
+
+        let not_a_map_slot = ChildSlot::map_key(scalar, "child");
+        assert_eq!(
+            tree.prepare_container(
+                &not_a_map_slot,
+                ContainerKind::Map,
+                ContainerIntent::PreserveIncompatible,
+                None,
+            ),
+            Err(TreeError::SlotParent {
+                slot: not_a_map_slot.clone(),
+                expected: ContainerKind::Map,
+                found: NodeShape::Scalar,
+            })
+        );
+        let not_an_array_slot = ChildSlot::array_index(scalar, 0);
+        assert_eq!(
+            tree.prepare_container(
+                &not_an_array_slot,
+                ContainerKind::Array,
+                ContainerIntent::PreserveIncompatible,
+                None,
+            ),
+            Err(TreeError::SlotParent {
+                slot: not_an_array_slot.clone(),
+                expected: ContainerKind::Array,
+                found: NodeShape::Scalar,
+            })
+        );
+
+        let missing_slot = ChildSlot::map_key(tree.node_count(), "child");
+        assert_eq!(
+            tree.prepare_container(
+                &missing_slot,
+                ContainerKind::Map,
+                ContainerIntent::PreserveIncompatible,
+                None,
+            ),
+            Err(TreeError::InvalidNode(tree.node_count()))
+        );
+    }
+
+    #[test]
+    fn slot_writes_report_parent_shape_before_allocating() {
+        let mut tree = Tree::new();
+        let root = tree.root();
+        let array = tree.alloc_array(None);
+        let loc = Some(Loc::new("test.conf", 9));
+        let wrong_key_slot = ChildSlot::map_key(array, "field");
+        let before = tree.node_count();
+        let wrong_scalar =
+            tree.slot_set_scalar(&wrong_key_slot, "value", ScalarDisplay::Text, loc.clone());
+        assert_eq!(
+            wrong_scalar,
+            Err(TreeError::SlotParent {
+                slot: wrong_key_slot.clone(),
+                expected: ContainerKind::Map,
+                found: NodeShape::Array,
+            })
+        );
+        assert_eq!(tree.node_count(), before);
+
+        let scalar = tree.alloc_scalar("value", ScalarDisplay::Text, None);
+        assert_eq!(
+            tree.slot_set(&wrong_key_slot, scalar),
+            Err(TreeError::SlotParent {
+                slot: wrong_key_slot.clone(),
+                expected: ContainerKind::Map,
+                found: NodeShape::Array,
+            })
+        );
+
+        let wrong_index_slot = ChildSlot::array_index(root, 0);
+        assert_eq!(
+            tree.slot_set_scalar(&wrong_index_slot, "value", ScalarDisplay::Text, None),
+            Err(TreeError::SlotParent {
+                slot: wrong_index_slot.clone(),
+                expected: ContainerKind::Array,
+                found: NodeShape::Map,
+            })
+        );
+        assert_eq!(tree.node_count(), before + 1);
+
+        let map = tree.alloc_map(None);
+        let ok_slot = ChildSlot::map_key(map, "field");
+        assert_eq!(
+            tree.slot_set_scalar(&ok_slot, "first", ScalarDisplay::Number, loc.clone()),
+            Ok(None)
+        );
+        let stored = tree.slot_get(&ok_slot).expect("scalar stored in slot");
+        assert_eq!(tree.scalar_text(stored), Some("first"));
+        assert_eq!(tree.scalar_display(stored), Some(ScalarDisplay::Number));
+        assert_eq!(tree.origin(stored), loc.as_ref());
+        assert_eq!(
+            tree.slot_set_scalar(&ok_slot, "second", ScalarDisplay::Text, None),
+            Ok(Some(stored))
+        );
+        let replaced = tree.slot_get(&ok_slot).expect("replacement scalar stored");
+        assert_eq!(tree.scalar_text(replaced), Some("second"));
+        assert_eq!(tree.scalar_display(replaced), Some(ScalarDisplay::Text));
+    }
+
+    #[test]
+    fn slot_parent_errors_display_expected_and_found_shapes() {
+        let error = TreeError::SlotParent {
+            slot: ChildSlot::map_key(0, "field"),
+            expected: ContainerKind::Map,
+            found: NodeShape::Array,
+        };
+        assert_eq!(
+            error.to_string(),
+            "configuration slot key 'field' requires a map parent but found array"
+        );
     }
 }

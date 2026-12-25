@@ -4,7 +4,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::tree::{
-    ChildSlot, ContainerKind, ContainerPreparation, Loc, NodeId, ScalarDisplay, Tree, TreeError,
+    ChildSlot, ContainerIntent, ContainerKind, ContainerPreparation, Loc, NodeId, ScalarDisplay,
+    Tree, TreeError,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -438,16 +439,6 @@ fn ensure_child_container(
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
-    // Pre-check the parent to report the conflicting slot with loader context;
-    // `Tree::ensure_container` repeats the check for callers outside the loader.
-    if !tree.is_map(parent) {
-        return Err(shape_conflict(
-            format!("key '{}'", key),
-            kind.name(),
-            tree.shape_name(parent),
-            loc,
-        ));
-    }
     let slot = ChildSlot::map_key(parent, key);
     prepare_container(tree, &slot, kind, loc)
 }
@@ -459,14 +450,6 @@ fn ensure_index_container(
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
-    if !tree.is_array(array) {
-        return Err(shape_conflict(
-            format!("array index {}", index + 1),
-            kind.name(),
-            tree.shape_name(array),
-            loc,
-        ));
-    }
     let slot = ChildSlot::array_index(array, index);
     prepare_container(tree, &slot, kind, loc)
 }
@@ -478,16 +461,26 @@ fn prepare_container(
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
     match tree
-        .ensure_container(slot, kind, Some(loc.clone()))
+        .prepare_container(
+            slot,
+            kind,
+            ContainerIntent::ReplaceLegacyFalsy,
+            Some(loc.clone()),
+        )
         .map_err(|error| tree_failure(error, loc))?
     {
         ContainerPreparation::Ready(id) => Ok(id),
-        ContainerPreparation::Conflict(class) => Err(shape_conflict(
-            slot.to_string(),
-            kind.name(),
-            class.name(),
+        ContainerPreparation::Conflict(conflict) => Err(shape_conflict(
+            conflict.slot.to_string(),
+            conflict.expected.name(),
+            conflict.found.name(),
             loc,
         )),
+        ContainerPreparation::Preserved(_) => {
+            // Invariant: ReplaceLegacyFalsy replaces or reports a conflict for
+            // every incompatible existing shape, so it never preserves one.
+            unreachable!("strict container preparation cannot preserve a shape")
+        }
     }
 }
 
@@ -499,32 +492,16 @@ fn assign_final(
     loc: &Loc,
 ) -> Result<(), LoadEvent> {
     let slot = match segment {
-        Segment::Key(key) => {
-            if !tree.is_map(parent) {
-                return Err(shape_conflict(
-                    format!("key '{}'", key),
-                    "map",
-                    tree.shape_name(parent),
-                    loc,
-                ));
-            }
-            ChildSlot::map_key(parent, key.as_str())
-        }
-        Segment::Index { index, .. } => {
-            if !tree.is_array(parent) {
-                return Err(shape_conflict(
-                    format!("array index {}", index),
-                    "array",
-                    tree.shape_name(parent),
-                    loc,
-                ));
-            }
-            ChildSlot::array_index(parent, index - 1)
-        }
+        Segment::Key(key) => ChildSlot::map_key(parent, key.as_str()),
+        Segment::Index { index, .. } => ChildSlot::array_index(parent, index - 1),
     };
-    let scalar = tree.alloc_scalar(value.to_string(), ScalarDisplay::Text, Some(loc.clone()));
-    tree.slot_set(&slot, scalar)
-        .map_err(|error| tree_failure(error, loc))?;
+    tree.slot_set_scalar(
+        &slot,
+        value.to_string(),
+        ScalarDisplay::Text,
+        Some(loc.clone()),
+    )
+    .map_err(|error| slot_failure(error, loc))?;
     Ok(())
 }
 
@@ -552,6 +529,17 @@ fn shape_conflict(context: String, expected: &str, found: &str, loc: &Loc) -> Lo
             "conflicting configuration shape for {}: expected {} but found {}",
             context, expected, found
         ),
+    }
+}
+
+fn slot_failure(error: TreeError, loc: &Loc) -> LoadEvent {
+    match error {
+        TreeError::SlotParent {
+            slot,
+            expected,
+            found,
+        } => shape_conflict(slot.to_string(), expected.name(), found.name(), loc),
+        error => tree_failure(error, loc),
     }
 }
 
@@ -1072,7 +1060,10 @@ mod tests {
                 line: 2,
             })
         );
-        assert!(event.message.contains("daemon") || event.message.contains("port"));
+        assert_eq!(
+            event.message,
+            "conflicting configuration shape for key 'port': expected map but found scalar"
+        );
 
         let array_vs_map = fixture.write(
             "array-map.conf",
@@ -1089,6 +1080,45 @@ mod tests {
                 line: 2,
             })
         );
+        assert_eq!(
+            event.message,
+            "conflicting configuration shape for array index 1: expected map but found scalar"
+        );
+
+        let nested_index_parent = fixture.write("index-parent.conf", "1.name=load\n");
+        let outcome = load_one(&nested_index_parent);
+        assert_eq!(outcome.events.len(), 1);
+        let event = &outcome.events[0];
+        assert_eq!(event.kind, LoadEventKind::ShapeConflict);
+        assert_eq!(
+            event.loc,
+            Some(Loc {
+                file: nested_index_parent.to_string_lossy().into_owned(),
+                line: 1,
+            })
+        );
+        assert_eq!(
+            event.message,
+            "conflicting configuration shape for array index 1: expected map but found map"
+        );
+
+        let final_index_parent = fixture.write("final-index.conf", "1=value\n");
+        let outcome = load_one(&final_index_parent);
+        assert_eq!(outcome.events.len(), 1);
+        let event = &outcome.events[0];
+        assert_eq!(event.kind, LoadEventKind::ShapeConflict);
+        assert_eq!(
+            event.loc,
+            Some(Loc {
+                file: final_index_parent.to_string_lossy().into_owned(),
+                line: 1,
+            })
+        );
+        assert_eq!(
+            event.message,
+            "conflicting configuration shape for array index 1: expected array but found map"
+        );
+        assert_eq!(outcome.tree.node_count(), 1);
     }
 
     #[test]
