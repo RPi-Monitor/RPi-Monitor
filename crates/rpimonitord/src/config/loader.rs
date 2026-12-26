@@ -4,8 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::tree::{
-    ChildSlot, ContainerIntent, ContainerKind, ContainerPreparation, Loc, NodeId, ScalarDisplay,
-    Tree, TreeError,
+    ChildSlot, ContainerKind, Loc, NodeId, NodeView, ScalarDisplay, Tree, TreeError,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -460,27 +459,45 @@ fn prepare_container(
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
-    match tree
-        .prepare_container(
-            slot,
-            kind,
-            ContainerIntent::ReplaceLegacyFalsy,
-            Some(loc.clone()),
-        )
-        .map_err(|error| tree_failure(error, loc))?
-    {
-        ContainerPreparation::Ready(id) => Ok(id),
-        ContainerPreparation::Conflict(conflict) => Err(shape_conflict(
-            conflict.slot.to_string(),
-            conflict.expected.name(),
-            conflict.found.name(),
+    let parent = slot.parent();
+    let parent_shape = tree
+        .shape(parent)
+        .ok_or_else(|| tree_failure(TreeError::InvalidNode(parent), loc))?;
+    if parent_shape != slot.parent_kind().shape() {
+        return Err(shape_conflict(
+            slot.to_string(),
+            kind.name(),
+            parent_shape.name(),
             loc,
-        )),
-        ContainerPreparation::Preserved(_) => {
-            // Invariant: ReplaceLegacyFalsy replaces or reports a conflict for
-            // every incompatible existing shape, so it never preserves one.
-            unreachable!("strict container preparation cannot preserve a shape")
+        ));
+    }
+    if let Some(existing) = tree.slot_get(slot) {
+        let existing_shape = tree
+            .shape(existing)
+            .ok_or_else(|| tree_failure(TreeError::InvalidNode(existing), loc))?;
+        if existing_shape == kind.shape() {
+            return Ok(existing);
         }
+        if !is_legacy_falsy(tree, existing) {
+            return Err(shape_conflict(
+                slot.to_string(),
+                kind.name(),
+                existing_shape.name(),
+                loc,
+            ));
+        }
+    }
+    let container = tree.alloc_container(kind, Some(loc.clone()));
+    tree.slot_set(slot, container)
+        .map_err(|error| slot_failure(error, loc))?;
+    Ok(container)
+}
+
+fn is_legacy_falsy(tree: &Tree, id: NodeId) -> bool {
+    match tree.view(id) {
+        Some(NodeView::Undef) => true,
+        Some(NodeView::Scalar(scalar)) => scalar.text.is_empty() || scalar.text == "0",
+        _ => false,
     }
 }
 

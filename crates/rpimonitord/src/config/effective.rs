@@ -2,9 +2,15 @@ use std::collections::HashMap;
 use std::fmt;
 
 use super::tree::{
-    ChildSlot, ContainerIntent, ContainerKind, ContainerPreparation, Loc, NodeId, NodeShape,
-    NodeView, ScalarDisplay, Tree, Truthiness,
+    ChildSlot, ContainerKind, Loc, NodeId, NodeShape, NodeView, ScalarDisplay, Tree,
 };
+
+/// Legacy truthiness: only `undef`, `""` and `"0"` are falsy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Truthiness {
+    Falsy,
+    Truthy,
+}
 
 const DAEMON_DEFAULTS: [(&str, &str, ScalarDisplay); 14] = [
     ("user", "pi", ScalarDisplay::Text),
@@ -396,22 +402,36 @@ fn apply_scalar_default(
 }
 
 fn is_falsy_node(tree: &Tree, id: NodeId) -> bool {
-    matches!(tree.legacy_truthiness(id), Some(Truthiness::Falsy))
+    matches!(legacy_truthiness(tree, id), Some(Truthiness::Falsy))
+}
+
+fn legacy_truthiness(tree: &Tree, id: NodeId) -> Option<Truthiness> {
+    Some(match tree.view(id)? {
+        NodeView::Map(_) | NodeView::Array(_) => Truthiness::Truthy,
+        NodeView::Undef => Truthiness::Falsy,
+        NodeView::Scalar(scalar) if is_legacy_falsy_text(scalar.text) => Truthiness::Falsy,
+        NodeView::Scalar(_) => Truthiness::Truthy,
+    })
+}
+
+fn is_legacy_falsy_text(text: &str) -> bool {
+    text.is_empty() || text == "0"
 }
 
 fn ensure_child(tree: &mut Tree, parent: NodeId, key: &str, kind: ContainerKind) -> Option<NodeId> {
+    let slot = ChildSlot::map_key(parent, key);
+    if let Some(existing) = tree.slot_get(&slot) {
+        return (tree.shape(existing) == Some(kind.shape())).then_some(existing);
+    }
+    let container = tree.alloc_container(kind, None);
     // Invariant: callers only address the root or containers previously
     // checked by `ensure_child`.
-    let slot = ChildSlot::map_key(parent, key);
-    let result = tree.prepare_container(&slot, kind, ContainerIntent::PreserveIncompatible, None);
+    let result = tree.slot_set(&slot, container);
     debug_assert!(
         result.is_ok(),
         "resolved configuration container {parent} must accept child '{key}'"
     );
-    match result.ok()? {
-        ContainerPreparation::Ready(id) => Some(id),
-        ContainerPreparation::Preserved(_) | ContainerPreparation::Conflict(_) => None,
-    }
+    result.ok().map(|_| container)
 }
 
 fn build_menu(
@@ -459,7 +479,7 @@ fn menu_labels(tree: &Tree, array: Option<NodeId>, fallback: Option<&str>) -> Ve
 
 fn truthy_scalar_text(tree: &Tree, map: NodeId, key: &str) -> Option<String> {
     let id = tree.map_get(map, key)?;
-    if !matches!(tree.legacy_truthiness(id), Some(Truthiness::Truthy)) {
+    if !matches!(legacy_truthiness(tree, id), Some(Truthiness::Truthy)) {
         return None;
     }
     tree.scalar_text(id).map(str::to_string)
@@ -720,7 +740,7 @@ fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId, FieldP
 }
 
 fn is_truthy_node(tree: &Tree, id: NodeId) -> bool {
-    matches!(tree.legacy_truthiness(id), Some(Truthiness::Truthy))
+    matches!(legacy_truthiness(tree, id), Some(Truthiness::Truthy))
 }
 
 fn resolve_identity(
