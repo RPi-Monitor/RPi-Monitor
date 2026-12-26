@@ -123,14 +123,14 @@ impl fmt::Display for ChildSlot {
 }
 
 impl ChildSlot {
-    pub fn parent(&self) -> NodeId {
+    fn parent(&self) -> NodeId {
         match self {
             Self::MapKey { map, .. } => *map,
             Self::ArrayIndex { array, .. } => *array,
         }
     }
 
-    pub fn parent_kind(&self) -> ContainerKind {
+    fn parent_kind(&self) -> ContainerKind {
         match self {
             Self::MapKey { .. } => ContainerKind::Map,
             Self::ArrayIndex { .. } => ContainerKind::Array,
@@ -464,7 +464,8 @@ impl Tree {
         self.slot_set(slot, scalar)
     }
 
-    fn validate_slot_parent(&self, slot: &ChildSlot) -> Result<(), TreeError> {
+    /// Validate that the parent of `slot` exists and has the kind required by the slot.
+    pub fn validate_slot_parent(&self, slot: &ChildSlot) -> Result<(), TreeError> {
         let parent = slot.parent();
         let expected = slot.parent_kind();
         match self.node(parent) {
@@ -574,6 +575,7 @@ mod tests {
         assert_eq!(tree.shape(array), Some(NodeShape::Array));
         assert_eq!(tree.view(undef), Some(NodeView::Undef));
         assert_eq!(tree.shape(undef), Some(NodeShape::Undef));
+        assert_eq!(NodeShape::Undef.name(), "undef");
         assert_eq!(tree.origin(undef), origin.as_ref());
     }
 

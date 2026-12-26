@@ -38,9 +38,9 @@ scalars, `undef`, and shared nodes. Each node can carry a `Loc` origin and has a
 shape (`Map`, `Array`, `Scalar`, `Undef`). It exposes generic structural
 operations through `ChildSlot` and `ContainerKind`, including slot reads and
 writes, container allocation, and parent-shape validation. Legacy rules stay in
-the configuration layers: the loader replaces legacy-falsy slots (only `undef`,
-`""` and `"0"`) with the requested container and reports other shape conflicts,
-while the resolver treats the same values as legacy-falsy for defaults and
+the configuration layers: the loader replaces legacy-falsy scalar slots (`""`
+and `"0"`) with the requested container and reports other shape conflicts, while
+the resolver treats `undef`, `""` and `"0"` as legacy-falsy for defaults and
 creates missing containers while preserving existing incompatible values.
 
 ### Resolving the effective configuration

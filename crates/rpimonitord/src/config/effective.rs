@@ -423,9 +423,15 @@ fn ensure_child(tree: &mut Tree, parent: NodeId, key: &str, kind: ContainerKind)
     if let Some(existing) = tree.slot_get(&slot) {
         return (tree.shape(existing) == Some(kind.shape())).then_some(existing);
     }
-    let container = tree.alloc_container(kind, None);
     // Invariant: callers only address the root or containers previously
     // checked by `ensure_child`.
+    let validation = tree.validate_slot_parent(&slot);
+    debug_assert!(
+        validation.is_ok(),
+        "resolved configuration container {parent} must accept child '{key}'"
+    );
+    validation.ok()?;
+    let container = tree.alloc_container(kind, None);
     let result = tree.slot_set(&slot, container);
     debug_assert!(
         result.is_ok(),
@@ -868,6 +874,30 @@ mod tests {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn legacy_truthiness_matches_perl_semantics() {
+        let mut tree = Tree::new();
+        let empty = tree.alloc_scalar("", ScalarDisplay::Text, None);
+        let zero = tree.alloc_scalar("0", ScalarDisplay::Text, None);
+        let leading_zero = tree.alloc_scalar("00", ScalarDisplay::Text, None);
+        let value = tree.alloc_scalar("1", ScalarDisplay::Text, None);
+        let map = tree.alloc_map(None);
+        let array = tree.alloc_array(None);
+        let undef = tree.alloc_undef(None);
+
+        assert_eq!(legacy_truthiness(&tree, empty), Some(Truthiness::Falsy));
+        assert_eq!(legacy_truthiness(&tree, zero), Some(Truthiness::Falsy));
+        assert_eq!(legacy_truthiness(&tree, undef), Some(Truthiness::Falsy));
+        assert_eq!(
+            legacy_truthiness(&tree, leading_zero),
+            Some(Truthiness::Truthy)
+        );
+        assert_eq!(legacy_truthiness(&tree, value), Some(Truthiness::Truthy));
+        assert_eq!(legacy_truthiness(&tree, map), Some(Truthiness::Truthy));
+        assert_eq!(legacy_truthiness(&tree, array), Some(Truthiness::Truthy));
+        assert_eq!(legacy_truthiness(&tree, tree.node_count()), None);
     }
 
     #[test]
@@ -1336,6 +1366,23 @@ mod tests {
             row(&resolved, resolved.root(), "maxinterval"),
             ("4".to_string(), ScalarDisplay::Number)
         );
+    }
+
+    #[test]
+    fn resolution_reuses_existing_containers_and_creates_missing_ones() {
+        let mut tree = Tree::new();
+        let root = tree.root();
+        let daemon = put_map(&mut tree, root, "daemon");
+
+        let resolved = resolve_tree(tree, &ResolveContext::new("version"));
+        let root = resolved.root();
+        assert_eq!(resolved.map_get(root, "daemon"), Some(daemon));
+        assert_eq!(field_text(&resolved, daemon, "user"), "pi");
+        let snmp = resolved
+            .map_get(root, "snmpagent")
+            .expect("default snmpagent container");
+        assert!(resolved.is_map(snmp));
+        assert_eq!(resolved.origin(snmp), None);
     }
 
     #[test]

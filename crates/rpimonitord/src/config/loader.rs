@@ -3,9 +3,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::tree::{
-    ChildSlot, ContainerKind, Loc, NodeId, NodeView, ScalarDisplay, Tree, TreeError,
-};
+use super::tree::{ChildSlot, ContainerKind, Loc, NodeId, ScalarDisplay, Tree, TreeError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadEventKind {
@@ -459,17 +457,16 @@ fn prepare_container(
     kind: ContainerKind,
     loc: &Loc,
 ) -> Result<NodeId, LoadEvent> {
-    let parent = slot.parent();
-    let parent_shape = tree
-        .shape(parent)
-        .ok_or_else(|| tree_failure(TreeError::InvalidNode(parent), loc))?;
-    if parent_shape != slot.parent_kind().shape() {
-        return Err(shape_conflict(
-            slot.to_string(),
-            kind.name(),
-            parent_shape.name(),
-            loc,
-        ));
+    if let Err(error) = tree.validate_slot_parent(slot) {
+        return match error {
+            TreeError::SlotParent { found, .. } => Err(shape_conflict(
+                slot.to_string(),
+                kind.name(),
+                found.name(),
+                loc,
+            )),
+            error => Err(tree_failure(error, loc)),
+        };
     }
     if let Some(existing) = tree.slot_get(slot) {
         let existing_shape = tree
@@ -478,7 +475,7 @@ fn prepare_container(
         if existing_shape == kind.shape() {
             return Ok(existing);
         }
-        if !is_legacy_falsy(tree, existing) {
+        if !is_legacy_falsy_scalar(tree, existing) {
             return Err(shape_conflict(
                 slot.to_string(),
                 kind.name(),
@@ -493,12 +490,9 @@ fn prepare_container(
     Ok(container)
 }
 
-fn is_legacy_falsy(tree: &Tree, id: NodeId) -> bool {
-    match tree.view(id) {
-        Some(NodeView::Undef) => true,
-        Some(NodeView::Scalar(scalar)) => scalar.text.is_empty() || scalar.text == "0",
-        _ => false,
-    }
+fn is_legacy_falsy_scalar(tree: &Tree, id: NodeId) -> bool {
+    tree.scalar_text(id)
+        .is_some_and(|text| text.is_empty() || text == "0")
 }
 
 fn assign_final(
@@ -1153,6 +1147,29 @@ mod tests {
         assert_eq!(field_text(tree, delay, "value"), "1");
         let port = tree.map_get(daemon, "port").unwrap();
         assert_eq!(field_text(tree, port, "number"), "8888");
+    }
+
+    #[test]
+    fn falsy_array_slots_are_replaced_and_matching_containers_keep_origin() {
+        let fixture = TestDir::new("falsy-array-container");
+        let path = fixture.write(
+            "falsy-array.conf",
+            "dynamic.1=0\ndynamic.1.name=load\ndynamic.1.source=direct\n",
+        );
+        let outcome = load_one(&path);
+        assert!(outcome.is_ok(), "unexpected events: {:?}", outcome.events);
+        let tree = &outcome.tree;
+        let entry = entry(tree, "dynamic", 0);
+        assert!(tree.is_map(entry));
+        assert_eq!(
+            tree.origin(entry),
+            Some(&Loc {
+                file: path.to_string_lossy().into_owned(),
+                line: 2,
+            })
+        );
+        assert_eq!(field_text(tree, entry, "name"), "load");
+        assert_eq!(field_text(tree, entry, "source"), "direct");
     }
 
     #[test]
