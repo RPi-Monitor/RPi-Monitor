@@ -45,12 +45,18 @@
 
 ### Pull requests and website progress
 
-- Never merge a pull request yourself. Leave every merge to the user, even when
-  checks pass. Agents may create branches, commit, push and open or update PRs,
-  but must leave them open.
-- Never push directly to `main` or rewrite shared branches.
-- Work on a dedicated branch with a `feat/`, `fix/`, `docs/` or `chore/`
-  prefix.
+- For every new feature or ticket, create a dedicated branch from an up-to-date
+  `origin/main` named `<type>/<ticket-number>-<short-summary>`, where `<type>`
+  is `feat`, `fix`, `docs` or `chore` (for example
+  `feat/477-data-dumper-renderer`).
+- Changes not tied to a ticket still use a dedicated branch from `origin/main`
+  with a `docs/` or `chore/` prefix and a descriptive summary.
+- Never commit on `main`, never push directly to `main` and never rewrite
+  shared branches.
+- When the work is ready, push the branch and open a pull request against
+  `main`. The user reviews and merges it.
+- Never merge a pull request yourself, even when checks pass. Agents may create
+  branches, commit, push and open or update PRs, but must leave them open.
 - Keep Rust port progress visible on the website. When a feature completes a
   roadmap phase or starts the next one, update `site/index.html` and related
   `site/assets/` as part of the same feature branch.
