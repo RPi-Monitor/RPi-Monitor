@@ -2,8 +2,7 @@
 
 The configuration block lives in `crates/rpimonitord/src/config/` and is split
 into three modules: `loader`, `tree` and `effective`. The module is compiled
-into `rpimonitord`, but the CLI does not call it yet: `main.rs` still declares
-it with a temporary `#[allow(dead_code)]` attribute.
+into `rpimonitord`.
 
 ## How does it work
 
