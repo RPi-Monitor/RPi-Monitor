@@ -9,7 +9,7 @@ The Rust port is designed as a **modular monolith** for embedded Linux. The
 Core orchestrates collection and owns the Tokio runtime, while compiled-in
 modules implement the application features as asynchronous tasks. A mandatory
 `postprocess` module sits between the Core and the bus: it evaluates the
-post-process DAG and publishes the immutable `CycleSnapshot` consumed by the
+post-process DAG ([directed acyclic graph](https://en.wikipedia.org/wiki/Directed_acyclic_graph)) and publishes the immutable `CycleSnapshot` consumed by the
 other modules. The `web` and `snmp` modules are in-process; only the
 `pass_persist` shim `rpimonitord-snmp` is a separate process.
 
