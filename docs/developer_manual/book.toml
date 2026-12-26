@@ -1,0 +1,18 @@
+[book]
+title = "RPi-Monitor Developer Manual"
+authors = ["Xavier Berger"]
+language = "en"
+src = "."
+
+[build]
+build-dir = "../build/developer_html"
+create-missing = false
+
+[output.html]
+no-section-label = true
+git-repository-url = "https://github.com/RPi-Monitor/RPi-Monitor"
+edit-url-template = "https://github.com/RPi-Monitor/RPi-Monitor/edit/develop/docs/developer_manual/{path}"
+
+# The print page stacks every chapter, so the fixed WIP ribbons would pile up there.
+[output.html.print]
+enable = false

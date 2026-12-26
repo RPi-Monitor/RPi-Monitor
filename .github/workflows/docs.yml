@@ -33,10 +33,13 @@ jobs:
           cargo install mdbook --locked
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Build documentation
+      - name: Build user manual
         run: make -C docs html
 
-      - name: Assemble site and manual
+      - name: Build developer manual
+        run: mdbook build docs/developer_manual
+
+      - name: Assemble site and manuals
         run: bash site/build.sh
 
       - name: Upload GitHub Pages artifact

@@ -5,8 +5,25 @@
 - Before any modification, read `GLOSSARY.md`, the applicable ADRs in
   `docs/adr/`, `CODING_STANDARDS.md` and `docs/testing-strategy.md`.
 - Before writing tests, read `docs/testing-strategy.md`.
-- Keep `docs/devel/target-architecture.md` as the consolidated target design
-  and `docs/devel/roadmap.md` as the development phase plan.
+- Keep `docs/developer_manual/target-architecture.md` as the consolidated
+  target design and `docs/devel/roadmap.md` as the development phase plan.
+
+## Missing tools
+
+- Always ask the user how to proceed when a required tool is missing. Present
+  the choice between installing it on the system and authorizing a temporary
+  installation, and wait for the decision before installing anything.
+
+## Developer documentation
+
+- The developer manual is the mdBook project under `docs/developer_manual/`.
+- Ask the user for explicit authorization before modifying any developer
+  documentation or its diagrams.
+- Keep the developer manual factual about implemented behaviour; do not present
+  planned behaviour as existing.
+- When a code or architecture change affects the existing developer manual or
+  its diagrams, update them in the same commit as the change, after the user
+  has authorized the documentation update.
 
 ## Agent skills
 
@@ -40,7 +57,8 @@
 - Put website progress updates in a dedicated commit on the feature branch,
   separate from code commits. Do not open a separate branch or PR solely for
   website progress unless the user asks.
-- Validate website changes with `make -C docs html`, `bash site/build.sh`, and
+- Validate website and documentation changes with `make -C docs html`,
+  `mdbook build docs/developer_manual`, `bash site/build.sh`, and
   `git diff --check`.
 
 ### Commits

@@ -1,7 +1,8 @@
 # Roadmap — Rust port of `rpimonitord`
 
-See the [target architecture](target-architecture.md) for the module boundaries,
-runtime contracts and compatibility decisions behind these phases.
+See the [target architecture](../developer_manual/target-architecture.md) for
+the module boundaries, runtime contracts and compatibility decisions behind
+these phases.
 
 ## Principles
 

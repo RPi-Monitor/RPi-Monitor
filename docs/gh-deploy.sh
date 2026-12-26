@@ -6,6 +6,7 @@ cd "$(git rev-parse --show-toplevel)"
 # The deploy commit names HEAD: refuse to publish uncommitted changes under its sha.
 git diff --quiet HEAD || { echo "Uncommitted changes, commit them first" >&2; exit 1; }
 make -C docs html
+mdbook build docs/developer_manual
 bash site/build.sh
 
 REV=$(git rev-parse --short HEAD)

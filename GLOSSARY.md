@@ -30,3 +30,10 @@ Downstream modules consume it as the KPI's value.
 The dependency graph built at startup from the configured `postprocess`
 expressions. Nodes are KPIs and edges are inter-KPI references; missing keys
 and cycles are configuration errors.
+
+**Effective configuration**:
+The configuration values the daemon uses after legacy defaults and derived
+fields have been applied. Configured values that are neither absent nor
+legacy-falsy are preserved when applying defaults. Once resolved, a value
+supplied by a default and an explicitly configured value are indistinguishable.
+_Avoid_: resolved config, merged configuration
