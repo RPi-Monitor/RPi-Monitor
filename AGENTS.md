@@ -8,6 +8,12 @@
 - Keep `docs/devel/target-architecture.md` as the consolidated target design
   and `docs/devel/roadmap.md` as the development phase plan.
 
+## Missing tools
+
+- Always ask the user how to proceed when a required tool is missing. Present
+  the choice between installing it on the system and authorizing a temporary
+  installation, and wait for the decision before installing anything.
+
 ## Agent skills
 
 ### Design and delivery workflow
