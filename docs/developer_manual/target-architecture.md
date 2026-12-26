@@ -29,7 +29,7 @@ These rules directly guide development:
 
 ## 3. Overview
 
-![Target architecture](../images/architecture.drawio.png)
+![Target architecture](images/architecture.drawio.png)
 
 ### Component roles
 

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Assemble the GitHub Pages artifact: homepage at the root, mdBook manual under /manual/,
-# and redirects for the former root-level manual page URLs.
+# Assemble the GitHub Pages artifact: homepage at the root, user manual under /manual/,
+# developer manual under /developer_manual/, and redirects for the former root-level
+# manual page URLs.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manual_dir="${repo_root}/docs/build/html"
+developer_manual_dir="${repo_root}/docs/build/developer_html"
 output_dir="${repo_root}/_site"
 
 if [[ ! -f "${repo_root}/site/index.html" ]]; then
@@ -13,17 +15,24 @@ if [[ ! -f "${repo_root}/site/index.html" ]]; then
 fi
 
 if [[ ! -f "${manual_dir}/index.html" ]]; then
-  echo "Missing built manual. Run: make -C docs html" >&2
+  echo "Missing built user manual. Run: make -C docs html" >&2
+  exit 1
+fi
+
+if [[ ! -f "${developer_manual_dir}/index.html" ]]; then
+  echo "Missing built developer manual. Run: mdbook build docs/developer_manual" >&2
   exit 1
 fi
 
 rm -rf "${output_dir}"
-mkdir -p "${output_dir}/manual"
+mkdir -p "${output_dir}/manual" "${output_dir}/developer_manual"
 
 cp "${repo_root}/site/index.html" "${output_dir}/index.html"
 cp "${repo_root}/site/ads.txt" "${output_dir}/ads.txt"
 cp -R "${repo_root}/site/assets" "${output_dir}/assets"
 cp -R "${manual_dir}/." "${output_dir}/manual/"
+cp -R "${developer_manual_dir}/." "${output_dir}/developer_manual/"
+rm -f "${output_dir}/developer_manual/book.toml"
 touch "${output_dir}/.nojekyll"
 
 for source in "${manual_dir}"/*.html; do
