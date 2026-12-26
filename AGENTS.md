@@ -14,6 +14,17 @@
   the choice between installing it on the system and authorizing a temporary
   installation, and wait for the decision before installing anything.
 
+## Developer documentation
+
+- The developer manual is the mdBook project under `docs/developer_manual/`.
+- Ask the user for explicit authorization before modifying any developer
+  documentation or its diagrams.
+- Keep the developer manual factual about implemented behaviour; do not present
+  planned behaviour as existing.
+- When a code or architecture change affects the existing developer manual or
+  its diagrams, update them in the same commit as the change, after the user
+  has authorized the documentation update.
+
 ## Agent skills
 
 ### Design and delivery workflow
