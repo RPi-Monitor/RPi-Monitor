@@ -33,15 +33,7 @@ and cycles are configuration errors.
 
 **Effective configuration**:
 The configuration values the daemon uses after legacy defaults and derived
-fields have been applied, together with the Resolution report. Configured
-values that are neither absent nor legacy-falsy are preserved when applying
-defaults.
+fields have been applied. Configured values that are neither absent nor
+legacy-falsy are preserved when applying defaults. Once resolved, a value
+supplied by a default and an explicitly configured value are indistinguishable.
 _Avoid_: resolved config, merged configuration
-
-**Resolution report**:
-An ordered record of the documented default values and derived field values
-applied while producing an Effective configuration, each with its field path,
-previous value or absence, applied value and available provenance. Structural
-containers created to hold defaults are implicit in field paths and are not
-listed separately.
-_Avoid_: config diff, resolution log
