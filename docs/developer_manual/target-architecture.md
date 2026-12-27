@@ -204,8 +204,8 @@ signal → stop collection → close listeners, cancel and join module tasks (ti
   post-process DAG, and exits without starting modules, opening listeners, or
   creating datastore/webroot files. It returns a non-zero status for invalid
   configuration and prints diagnostics.
-- `-s` / `--show` keeps printing the full effective configuration in the
-  legacy `Data::Dumper` shape, including values supplied by defaults.
+- `-s` / `--show` prints the full effective configuration as canonical JSON,
+  including values supplied by defaults.
 - During normal startup, the loader applies the documented defaults and
   derived fields in place to the configuration `Tree`. Once resolved, a
   defaulted value and an explicitly configured value are indistinguishable in
@@ -308,14 +308,14 @@ snapshot, and modules keep their own local views of the snapshots they receive.
 ## 6. Compatibility and known constraints
 
 Must preserve: configuration file syntax and index order (first-appearance
-numbering), CLI options and exit codes, `-h`, `-s` in `Data::Dumper` shape,
-HTTP routes and JSON documents (parsed content, not key order), RRD schema
-(5 RRA, `GAUGE`, `COUNTER`, `DERIVE`, heartbeat 600, `U`), alerts, MIB/OIDs,
-`pass_persist`, signals and PID file. JSON object key order and `Data::Dumper`
-line order are not part of the contract: Perl's `JSON` emits hash order, which
-is randomized per process, so `serde_json` needs no `preserve_order` feature
-and consumers/tests compare parsed structures (or substrings). Array order
-(configuration order, paths) is significant.
+numbering), CLI options and exit codes, `-h`, HTTP routes and JSON documents
+(parsed content, not key order), RRD schema (5 RRA, `GAUGE`, `COUNTER`,
+`DERIVE`, heartbeat 600, `U`), alerts, MIB/OIDs, `pass_persist`, signals and
+PID file. JSON object key order (including the `-s` configuration dump) is not
+part of the contract: Perl's `JSON` emits hash order, which is randomized per
+process, and consumers/tests compare parsed structures. The configuration
+dumper enables `serde_json`'s `preserve_order` feature only to keep its output
+stable and readable. Array order (configuration order, paths) is significant.
 
 Points to address during development:
 

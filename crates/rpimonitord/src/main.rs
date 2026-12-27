@@ -1,76 +1,61 @@
 #![forbid(unsafe_code)]
 
-const VERSION: &str = "{DEVELOPMENT}";
+use std::path::PathBuf;
+use std::process;
 
+mod cli;
 // Temporary exception approved for this PR until configuration loading is
-// wired into the binary in #480.
+// fully wired into the binary in #480.
 #[allow(dead_code)]
 mod config;
+mod show;
 
-fn help() {
-    eprintln!(
-        r#"NAME
-  rpimonitord
+use config::loader;
 
-USAGE
-  rpimonitord [-a address][ -b pidfile][[-c configuration_file]...]
-     [-d delay][-h][-k][-l logfile][-m][-n][-p port][-r][-s][-t timeout]
-     [-v[v[...]]][-V]
-
-DESCRIPTION
-  rpimonitord is designed to extract data from GNU/Linux system and
-  store statistic into RRD. rpimonitord embed a web server allowing
-  to display current status and statistics.
-
-OPTIONS
-  -a, --addr        Web server bind address (Default: 0.0.0.0)
-  -b, --background  Define the pid file when run in background
-  -c, --conf        Define the configuration file
-  -d, --delay       Delay between check ins seconds (Default: 10)
-  -h, --help        Shows this help and exit
-  -i, --interactive Interactive configuration helper
-  -k, --keep        Keep log file (Default: logfile is delete at each start)
-  -l, --logfile     Logfile (ex: /var/log/rpimonitor.log)
-  -m, --mib         Get MIB for current configuration
-  -n, --noserver    Don't start embeded web server
-  -p, --port        Web server port (Default: 8888)
-  -r, --readonly    Read only mode. Do not generate json nor RRD.
-  -s, --show        Show configuration as loaded and exit
-  -t, --timeout     KPI read timeout in seconds (Default: 5)
-  -v, --verbose     Defines log level
-  -V, --Version     Show version and exit
-
-RAW DATA ACCESS
-  Once RPi-Monitor is started the data representing the current status
-  are available in json format and can be downloaded from the root of
-  the web interface (ex: http://RpiAddress:8888/static.json)
-    static.json:    Static information extracted at startup
-    dynamic.json:   Current values of dynamic information extracted
-    menu.json:      Description of menus when multiple pages are configured
-"#
-    );
-}
+const VERSION: &str = "{DEVELOPMENT}";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    if args
-        .iter()
-        .any(|arg| matches!(arg.as_str(), "-h" | "--help" | "-help"))
-    {
-        help();
+    let options = match cli::parse_cli(&args) {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("{error}");
+            process::exit(1);
+        }
+    };
+
+    if options.help {
+        cli::print_help();
         return;
     }
 
-    if args
-        .iter()
-        .any(|arg| matches!(arg.as_str(), "-V" | "--Version" | "-Version"))
-    {
-        let executable =
-            std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("rpimonitord"));
+    if options.version {
+        let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rpimonitord"));
         eprintln!("{} version {}", executable.display(), VERSION);
         return;
     }
 
-    eprintln!("rpimonitord: no Rust implementation for this option yet");
+    if !options.show {
+        let outcome = loader::load_files(cli::configuration_paths(&options));
+        if let Some(event) = outcome.events.into_iter().next() {
+            eprintln!("{}", show::CommandError::Load(event));
+            process::exit(1);
+        }
+        eprintln!("rpimonitord: no Rust implementation for this option yet");
+        return;
+    }
+
+    let host_time = show::host_time();
+    let mut diagnostics = match show::prepare_diagnostics(&options) {
+        Ok(diagnostics) => diagnostics,
+        Err(error) => {
+            eprintln!("{error}");
+            process::exit(1);
+        }
+    };
+    if let Err(error) = show::run_show(&options, host_time, &mut diagnostics) {
+        show::report(&mut diagnostics, &error.to_string());
+        process::exit(1);
+    }
 }

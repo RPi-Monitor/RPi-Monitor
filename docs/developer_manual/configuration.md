@@ -1,12 +1,14 @@
 # Configuration
 
 The configuration block lives in `crates/rpimonitord/src/config/` and is split
-into two modules: `loader` and `tree`. The module is compiled into `rpimonitord`.
+into three modules: `loader`, `tree` and `dumper`. The module is compiled into
+`rpimonitord`.
 
 ## How does it work
 
-Configuration handling is a two-stage process centred on a single data
-structure, the configuration `Tree`.
+Loading and resolution form a two-stage process centred on a single data
+structure, the configuration `Tree`. The same `Tree` can then be rendered as
+canonical JSON for `-s`.
 
 <figure>
 <img src="images/configuration-flow.drawio.png" alt="Configuration flow from legacy .conf files through the Loader and Tree modules to the resolved configuration">
@@ -75,6 +77,28 @@ configuration, with their source location; constraints that depend on how a
 consumer uses a value (for example an out-of-range port) are reported by that
 consumer.
 
+### Rendering the configuration
+
+`dumper::render(&Tree) -> Result<String, DumperError>` serializes any
+configuration `Tree` as pretty-printed JSON. Map entries and array items keep
+their tree order, scalars are rendered as JSON strings, `undef` and sparse array
+holes become `null`, and empty maps and arrays become `{}` and `[]`. Shared
+nodes are expanded at each occurrence.
+
+The renderer is pure and has no I/O: it returns the JSON text and a
+`DumperError` on serialization failure, and never writes to stdout, logs or
+files. It does not apply defaults or interpret configuration values; it renders
+whatever tree it is given.
+
+The `rpimonitord` binary wires the show workflow through the `show` module:
+`cli` parses the legacy command-line options and applies command-line daemon
+options that are not set by the files; `show` loads the configuration files (or
+the two default files when no `-c` is given), resolves defaults and derived
+fields, renders the effective tree as JSON to stdout, writes `loglevel = <n>`
+to stderr, and exits successfully. Load errors are reported with their location
+and exit non-zero without printing a dump. Verbose debug output and the
+`-l`/`-k`/`-b` logfile rules remain in the CLI/show layer.
+
 ### Types and relationships
 
 <figure>
@@ -87,9 +111,15 @@ consumer.
   RPi-Monitor resolution rules.
 - A `LoadOutcome` owns a `Tree` and contains `LoadEvent` values, each with a
   kind, optional source location and message.
-- `Tree` is the only configuration type, shared by loading and resolution.
-- No production function currently chains loading and resolution; callers run
-  `loader::load_files` then `loader::resolve`.
+- The `dumper` module owns the JSON dump format. `render(&Tree) -> Result<String, DumperError>`
+  is a pure function that returns the serialized tree and performs no output.
+- `Tree` is the only configuration type, shared by loading, resolution and
+  rendering.
+- `main.rs` keeps the entry point; `cli.rs` parses options and applies
+  command-line daemon overrides, while `show.rs` chains loading, resolution and
+  rendering for `-s`/`--show`: it runs `loader::load_files`, applies the CLI
+  overrides through `cli`, runs `loader::resolve` and passes the resulting tree
+  to `dumper::render`.
 
 ### Example: monitoring RAM usage
 
