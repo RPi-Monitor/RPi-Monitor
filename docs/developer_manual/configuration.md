@@ -6,100 +6,42 @@ into three modules: `loader`, `tree` and `dumper`. The module is compiled into
 
 ## How does it work
 
-Loading and resolution form a two-stage process centred on a single data
-structure, the configuration `Tree`. The same `Tree` can then be rendered as
-canonical JSON for `-s`.
+Loading, resolution and rendering form a three-stage process centred on a
+single data structure, the configuration `Tree`.
 
 <figure>
-<img src="images/configuration-flow.drawio.png" alt="Configuration flow from legacy .conf files through the Loader and Tree modules to the resolved configuration">
-<figcaption>Configuration flow from legacy <code>.conf</code> files to the resolved configuration</figcaption>
+<img src="images/configuration-flow.drawio.png" alt="Configuration flow from legacy .conf files through the Loader and Tree modules to the Dumper and rendered JSON">
+<figcaption>Configuration flow from legacy <code>.conf</code> files through loading and resolution to the rendered JSON</figcaption>
 </figure>
 
-### Loading files
+`loader::load_files` reads the legacy `.conf` files, including files referenced
+with `include=`, remaps the legacy indexed namespaces and builds an ordered
+`Tree` that records the source file and line of each value. Malformed lines,
+missing or invalid includes, include cycles and shape conflicts stop the load
+at the first error; `LoadOutcome` carries the `Tree` and the first localized
+`LoadEvent`.
 
-`loader::load_files` reads one or more legacy `.conf` files, including files
-referenced with `include=`. The files are processed in queue order; malformed
-lines, missing or invalid includes, include cycles and shape conflicts stop the
-load at the first error.
+The `tree` module provides the format-independent ordered `Tree` shared by all
+three stages: ordered maps, sparse arrays, text or numeric scalars, `undef`,
+shared nodes and per-node source locations. It carries no file-format or
+resolution policy.
 
-The loader parses dotted keys and one-based array indices, remaps the legacy
-indexed namespaces (`addons`, `static`, `dynamic`, and `status`/`statistics`
-content entries), keeps sparse arrays, and records the source file and line of
-each value. It builds a `Tree` through the tree shape and slot operations. When
-a key requires a map or array under an existing slot, the loader reuses a
-container of the expected kind, creates a missing container, or replaces a
-legacy-falsy scalar (`""` or `"0"`); any other shape conflict stops the load.
+`loader::resolve` takes the `Tree` and a `ResolveContext` (the version string
+and host accounts), mutates it in place and returns the resolved `Tree`.
+Resolution applies the documented defaults to `daemon`, `snmpagent` and
+`web.page`, replaces only absent or legacy-falsy values (`undef`, `""` and
+`"0"`), and derives the version, daemon account identifiers, web menu labels,
+intervals, `maxinterval` and `rrd`. It is pure and performs no I/O. The
+resolved configuration is the `Tree` itself: there is no wrapper type and no
+resolution report. Validation remains the responsibility of the layer that
+owns the setting.
 
-The loader also owns the legacy value semantics used to evaluate configuration
-values. Under those rules, `undef`, `""` and `"0"` are falsy, while `"00"`,
-non-empty scalars and containers are truthy. The loader uses these rules when
-it applies defaults and derived fields, without rewriting loaded values, so
-literal values such as `"0"` remain available where they are meaningful.
-
-The result is a `LoadOutcome` containing the `Tree` and a list of `LoadEvent`
-values. On success the list is empty; on failure it holds the first localized
-event and the tree built so far.
-
-### The configuration tree
-
-`tree::Tree` is the format-independent ordered configuration representation. It
-stores maps that preserve insertion order, sparse arrays, text or numeric
-scalars, `undef`, and shared nodes. Each node can carry a `Loc` origin and has a
-shape (`Map`, `Array`, `Scalar`, `Undef`). It exposes generic structural
-operations through `ChildSlot` and `ContainerKind`, including slot reads and
-writes, container allocation, and parent-shape validation. The tree carries no
-file-format or resolution policy.
-
-### Resolving the configuration
-
-Resolution is performed by `loader::resolve`. It takes a `Tree` and a
-`ResolveContext` (the version string and the host accounts used for
-`daemon.uid`/`daemon.gid`) and returns the resolved `Tree`. Resolution logic
-lives in `loader.rs`; there is no separate resolver module. Resolution is pure
-and has no I/O.
-
-The loader owns the documented defaults and derived fields. Defaults apply to
-`daemon`, `snmpagent` and `web.page`, replacing only absent values or values
-that are legacy-falsy (`undef`, `""` and `"0"`); other configured values are
-preserved. The loader also derives the root `version`, `daemon.uid` and
-`daemon.gid`, the web menu labels, default dynamic intervals and canonical
-integer display, the root `maxinterval` from the LCM of dynamic intervals, and
-the root `rrd` index of configured entries. It mutates the tree in place through
-the generic tree operations.
-
-The resolved configuration is the `Tree` itself: there is no `Effective`
-wrapper type and no resolution report. Once resolution has run, a defaulted
-value and an explicitly configured value are indistinguishable in the tree.
-
-Validation remains the responsibility of the layer that owns the setting.
-The loader reports lexical and structural errors it can detect while reading
-configuration, with their source location; constraints that depend on how a
-consumer uses a value (for example an out-of-range port) are reported by that
-consumer.
-
-### Rendering the configuration
-
-`dumper::render(&Tree) -> Result<String, DumperError>` serializes any
-configuration `Tree` as pretty-printed JSON. Map entries and array items keep
-their tree order, scalars are rendered as JSON strings, `undef` and sparse array
-holes become `null`, and empty maps and arrays become `{}` and `[]`. Shared
-nodes are expanded at each occurrence.
-
-The renderer is pure and has no I/O: it returns the JSON text and a
-`DumperError` on serialization failure, and never writes to stdout, logs or
-files. It does not apply defaults or interpret configuration values; it renders
-whatever tree it is given. The e2e harness converts the Perl reference's
-`Data::Dumper` output into the same canonical JSON structure and compares the
-loaded trees.
-
-The `rpimonitord` binary wires the show workflow through the `show` module:
-`cli` parses the legacy command-line options and applies command-line daemon
-options that are not set by the files; `show` loads the configuration files (or
-the two default files when no `-c` is given), resolves defaults and derived
-fields, renders the effective tree as JSON to stdout, writes `loglevel = <n>`
-to stderr, and exits successfully. Load errors are reported with their location
-and exit non-zero without printing a dump. Verbose debug output and the
-`-l`/`-k`/`-b` logfile rules remain in the CLI/show layer.
+`dumper::render(&Tree)` serializes any `Tree` as pretty-printed JSON. It
+preserves map and array order, renders scalars as JSON strings, renders `undef`
+and sparse array holes as `null`, and expands shared nodes at each occurrence.
+The renderer is pure, performs no I/O and does not apply defaults or interpret
+values. The `show` module chains loading, command-line overrides, resolution
+and rendering for `-s`/`--show`.
 
 ### Types and relationships
 
