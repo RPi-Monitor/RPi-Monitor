@@ -18,7 +18,9 @@ other modules. The `web` and `snmp` modules are in-process; only the
 <figcaption>Target architecture of the Rust port</figcaption>
 </figure>
 
-The [Target architecture](target-architecture.md) chapter describes the design
-principles, component roles and operating flows in full. The
-[Configuration](configuration.md) chapter documents the configuration code that
-is implemented in the repository.
+The [How does it work](how-it-works.md) chapter explains how a collection cycle
+moves from the Core to the consumer modules through immutable cycle snapshots
+and bounded FIFOs. The [Target architecture](target-architecture.md) chapter
+describes the design principles, component roles and operating flows in full.
+The [Configuration](configuration.md) chapter documents the configuration code
+that is implemented in the repository.

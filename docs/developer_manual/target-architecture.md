@@ -131,6 +131,9 @@ FIFO.
 
 ## 4. Operating flows
 
+The runtime data flow and FIFO behaviour are explained in
+[How does it work](how-it-works.md).
+
 ### Daemon startup
 
 ```text
