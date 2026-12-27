@@ -2,6 +2,10 @@ name: Tests
 
 on:
   push:
+    branches:
+      - main
+    tags:
+      - '**'
     paths-ignore:
       - 'badges/**'
   pull_request:
