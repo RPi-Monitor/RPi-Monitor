@@ -9,6 +9,8 @@ name = "rpimonitord"
 path = "src/main.rs"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = "4"
 indexmap = "2"
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
