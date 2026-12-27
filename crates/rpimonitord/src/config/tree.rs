@@ -1,5 +1,7 @@
 use std::fmt;
 
+use indexmap::IndexMap;
+
 /// Address of a node in a configuration [`Tree`].
 pub type NodeId = usize;
 
@@ -87,7 +89,7 @@ pub struct ScalarView<'a> {
 /// Read-only view of a node stored in a [`Tree`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeView<'a> {
-    Map(&'a [(String, NodeId)]),
+    Map(&'a IndexMap<String, NodeId>),
     Array(&'a [Option<NodeId>]),
     Scalar(ScalarView<'a>),
     Undef,
@@ -148,7 +150,7 @@ struct Scalar {
 /// same [`NodeId`] in more than one map or array slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum NodeKind {
-    Map(Vec<(String, NodeId)>),
+    Map(IndexMap<String, NodeId>),
     Array(Vec<Option<NodeId>>),
     Scalar(Scalar),
     Undef,
@@ -180,12 +182,20 @@ pub struct Tree {
     root: NodeId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TreeError {
+    #[error("invalid configuration node {0}")]
     InvalidNode(NodeId),
+    #[error("configuration node {0} is not a map")]
     NotAMap(NodeId),
+    #[error("configuration node {0} is not an array")]
     NotAnArray(NodeId),
     /// A slot parent exists but is not the container kind required by the slot.
+    #[error(
+        "configuration slot {slot} requires a {} parent but found {}",
+        expected.name(),
+        found.name()
+    )]
     SlotParent {
         slot: ChildSlot,
         expected: ContainerKind,
@@ -193,35 +203,12 @@ pub enum TreeError {
     },
 }
 
-impl fmt::Display for TreeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TreeError::InvalidNode(id) => write!(f, "invalid configuration node {}", id),
-            TreeError::NotAMap(id) => write!(f, "configuration node {} is not a map", id),
-            TreeError::NotAnArray(id) => write!(f, "configuration node {} is not an array", id),
-            TreeError::SlotParent {
-                slot,
-                expected,
-                found,
-            } => write!(
-                f,
-                "configuration slot {} requires a {} parent but found {}",
-                slot,
-                expected.name(),
-                found.name()
-            ),
-        }
-    }
-}
-
-impl std::error::Error for TreeError {}
-
 impl Tree {
     pub fn new() -> Self {
         let root = 0;
         Self {
             nodes: vec![Node {
-                kind: NodeKind::Map(Vec::new()),
+                kind: NodeKind::Map(IndexMap::new()),
                 origin: None,
             }],
             root,
@@ -267,7 +254,7 @@ impl Tree {
     }
 
     pub fn alloc_map(&mut self, origin: Option<Loc>) -> NodeId {
-        self.alloc_node(NodeKind::Map(Vec::new()), origin)
+        self.alloc_node(NodeKind::Map(IndexMap::new()), origin)
     }
 
     pub fn alloc_array(&mut self, origin: Option<Loc>) -> NodeId {
@@ -308,7 +295,7 @@ impl Tree {
         self.shape(id) == Some(NodeShape::Array)
     }
 
-    pub fn map_entries(&self, id: NodeId) -> Option<&[(String, NodeId)]> {
+    pub fn map_entries(&self, id: NodeId) -> Option<&IndexMap<String, NodeId>> {
         match self.view(id)? {
             NodeView::Map(entries) => Some(entries),
             _ => None,
@@ -316,15 +303,12 @@ impl Tree {
     }
 
     pub fn map_get(&self, map: NodeId, key: &str) -> Option<NodeId> {
-        self.map_entries(map)?
-            .iter()
-            .find(|(candidate, _)| candidate == key)
-            .map(|(_, value)| *value)
+        self.map_entries(map)?.get(key).copied()
     }
 
     pub fn map_keys(&self, map: NodeId) -> Vec<String> {
         self.map_entries(map)
-            .map(|entries| entries.iter().map(|(key, _)| key.clone()).collect())
+            .map(|entries| entries.keys().cloned().collect())
             .unwrap_or_default()
     }
 
@@ -343,16 +327,7 @@ impl Tree {
             .ok_or(TreeError::InvalidNode(map))?
             .kind
         {
-            NodeKind::Map(entries) => {
-                if let Some((_, existing)) = entries.iter_mut().find(|(k, _)| *k == key) {
-                    let previous = *existing;
-                    *existing = value;
-                    Ok(Some(previous))
-                } else {
-                    entries.push((key, value));
-                    Ok(None)
-                }
-            }
+            NodeKind::Map(entries) => Ok(entries.insert(key, value)),
             _ => Err(TreeError::NotAMap(map)),
         }
     }
@@ -567,8 +542,9 @@ mod tests {
         assert!(tree.is_map(allocated_map));
         assert!(tree.is_array(allocated_array));
         assert!(!tree.is_array(map));
-        assert_eq!(tree.map_entries(map), Some(&[][..]));
-        assert_eq!(tree.view(map), Some(NodeView::Map(&[])));
+        let empty_map = IndexMap::new();
+        assert_eq!(tree.map_entries(map), Some(&empty_map));
+        assert_eq!(tree.view(map), Some(NodeView::Map(&empty_map)));
         assert!(tree.is_array(array));
         assert!(!tree.is_map(array));
         assert_eq!(tree.view(array), Some(NodeView::Array(&[])));
