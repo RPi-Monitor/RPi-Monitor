@@ -82,3 +82,7 @@ run_tests alert_config \
 
 run_tests daemonize \
     show_mode_with_background_flag_does_not_create_pid_file
+
+run_tests configuration_equivalence \
+    perl_and_rust_load_the_same_configuration_tree \
+    perl_and_rust_load_the_same_included_configuration_tree

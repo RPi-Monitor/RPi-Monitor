@@ -64,6 +64,10 @@ path = "tests/rrd_min_max.rs"
 name = "uid_gid_resolution"
 path = "tests/uid_gid_resolution.rs"
 
+[[test]]
+name = "configuration_equivalence"
+path = "tests/configuration_equivalence.rs"
+
 [dependencies]
 serde_json = "1"
 tempfile = "3"
