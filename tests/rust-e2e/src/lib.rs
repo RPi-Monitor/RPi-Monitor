@@ -96,6 +96,11 @@ fn command(program: &Path, args: &[OsString], working_dir: &Path) -> Command {
         cmd
     };
 
+    configure_isolated_environment(&mut command, working_dir);
+    command
+}
+
+fn configure_isolated_environment(command: &mut Command, working_dir: &Path) {
     command.current_dir(working_dir).env_clear();
     for key in ["PATH", "HOME"] {
         if let Some(value) = env::var_os(key) {
@@ -107,13 +112,23 @@ fn command(program: &Path, args: &[OsString], working_dir: &Path) -> Command {
         .env("LANGUAGE", "C")
         .env("LANG", "C")
         .env("LC_CTYPE", "C");
-    command
 }
 
 pub fn run(args: &[OsString], working_dir: &Path) -> Output {
     command(&binary_path(), args, working_dir)
         .output()
         .expect("launch rpimonitord")
+}
+
+/// Run an explicit rpimonitord executable with isolated environment settings.
+///
+/// Unlike [`run`], this does not select the SUT from `RPIMONITOR_E2E_SUT` or
+/// wrap the process with Devel::Cover.
+pub fn run_direct(program: &Path, args: &[OsString], working_dir: &Path) -> Output {
+    let mut command = Command::new(program);
+    command.args(args);
+    configure_isolated_environment(&mut command, working_dir);
+    command.output().expect("launch rpimonitord")
 }
 
 /// Run rpimonitord with scripted standard input and isolated environment settings.
