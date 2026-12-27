@@ -23,7 +23,7 @@ fn show_configuration(directory: &TempDir, files: &[&str]) -> String {
 
 #[test]
 fn dotted_keys_sharing_an_index_are_grouped_into_one_entry() {
-    let directory = TempDir::new("rpimonitor-loadfile-shared-index");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "shared.conf",
@@ -49,7 +49,7 @@ fn dotted_keys_sharing_an_index_are_grouped_into_one_entry() {
 
 #[test]
 fn reusing_an_index_in_a_second_file_appends_instead_of_overwriting() {
-    let directory = TempDir::new("rpimonitor-loadfile-multiple-files");
+    let directory = TempDir::new().expect("create temporary test directory");
     let first = write_config(directory.path(), "first.conf", "dynamic.1.name=first\n");
     let second = write_config(directory.path(), "second.conf", "dynamic.1.name=second\n");
 
@@ -75,7 +75,7 @@ fn reusing_an_index_in_a_second_file_appends_instead_of_overwriting() {
 
 #[test]
 fn indexed_configuration_entries_are_kept_in_order() {
-    let directory = TempDir::new("rpimonitor-loadfile-arrays");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "arrays.conf",
@@ -116,7 +116,7 @@ fn indexed_configuration_entries_are_kept_in_order() {
 
 #[test]
 fn menu_uses_default_labels_when_status_and_statistics_titles_are_missing() {
-    let directory = TempDir::new("rpimonitor-loadfile-menu-defaults");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "menu-defaults.conf",
@@ -141,7 +141,7 @@ fn menu_uses_default_labels_when_status_and_statistics_titles_are_missing() {
 
 #[test]
 fn nested_indexed_status_content_is_preserved_in_order() {
-    let directory = TempDir::new("rpimonitor-loadfile-nested-content");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "nested-content.conf",
@@ -164,7 +164,7 @@ fn nested_indexed_status_content_is_preserved_in_order() {
 
 #[test]
 fn nested_numeric_configuration_keys_build_nested_arrays() {
-    let directory = TempDir::new("rpimonitor-loadfile-nested-arrays");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "nested-arrays.conf",
@@ -191,7 +191,7 @@ fn nested_numeric_configuration_keys_build_nested_arrays() {
 
 #[test]
 fn dynamic_rrd_declarations_are_preserved_in_loaded_configuration() {
-    let directory = TempDir::new("rpimonitor-loadfile-rrd");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "rrd.conf",
@@ -225,7 +225,7 @@ fn dynamic_rrd_declarations_are_preserved_in_loaded_configuration() {
 
 #[test]
 fn missing_configuration_file_reports_an_error() {
-    let directory = TempDir::new("rpimonitor-loadfile-missing");
+    let directory = TempDir::new().expect("create temporary test directory");
     let missing = directory.path().join("missing.conf");
     let output = run(
         &[OsString::from("-c"), missing.clone().into_os_string()],
@@ -250,7 +250,7 @@ fn missing_configuration_file_reports_an_error() {
 
 #[test]
 fn addon_without_title_is_omitted_from_the_menu() {
-    let directory = TempDir::new("rpimonitor-loadfile-addon-without-title");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "addon-without-title.conf",
@@ -279,7 +279,7 @@ fn addon_without_title_is_omitted_from_the_menu() {
 
 #[test]
 fn nested_status_fields_and_dynamic_regex_are_preserved() {
-    let directory = TempDir::new("rpimonitor-loadfile-nested");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "nested.conf",
@@ -306,7 +306,7 @@ fn nested_status_fields_and_dynamic_regex_are_preserved() {
 
 #[test]
 fn equals_signs_inside_values_are_not_treated_as_key_separators() {
-    let directory = TempDir::new("rpimonitor-loadfile-equals-value");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "equals-value.conf",
@@ -329,7 +329,7 @@ fn equals_signs_inside_values_are_not_treated_as_key_separators() {
 
 #[test]
 fn dynamic_intervals_set_maxinterval_and_missing_intervals_use_default() {
-    let directory = TempDir::new("rpimonitor-loadfile-intervals");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "intervals.conf",
@@ -361,7 +361,7 @@ fn dynamic_intervals_set_maxinterval_and_missing_intervals_use_default() {
 
 #[test]
 fn include_directive_loads_additional_configuration_file() {
-    let directory = TempDir::new("rpimonitor-loadfile-include");
+    let directory = TempDir::new().expect("create temporary test directory");
     write_config(
         directory.path(),
         "included.conf",

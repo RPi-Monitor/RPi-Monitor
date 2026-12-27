@@ -23,7 +23,7 @@ impl Drop for Daemon {
 
 #[test]
 fn snmp_symlink_dispatches_pass_persist_ping_and_get() {
-    let directory = TempDir::new("rpimonitor-e2e-snmp");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");

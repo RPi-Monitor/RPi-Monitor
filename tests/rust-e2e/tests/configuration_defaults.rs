@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use rpimonitor_e2e::{run, write_config, TempDir};
 
 fn show_configuration(config_contents: &str) -> String {
-    let directory = TempDir::new("rpimonitor-defaults");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(directory.path(), "daemon.conf", config_contents);
     let output = run(
         &[
@@ -65,7 +65,7 @@ fn explicit_daemon_settings_override_defaults() {
 
 #[test]
 fn missing_configuration_file_reports_the_open_error() {
-    let directory = TempDir::new("rpimonitor-missing-config");
+    let directory = TempDir::new().expect("create temporary test directory");
     let missing_config = directory.path().join("does-not-exist.conf");
     let output = run(
         &[

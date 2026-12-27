@@ -85,7 +85,7 @@ fn run_interactive_with_temp_etc(
 #[test]
 fn interactive_helper_processes_scripted_input_before_default_config_error() {
     let _interactive_lock = INTERACTIVE_LOCK.lock().expect("lock interactive tests");
-    let directory = TempDir::new("rpimonitor-e2e-interactive");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -144,7 +144,7 @@ fn interactive_helper_processes_scripted_input_before_default_config_error() {
 #[test]
 fn interactive_helper_validates_executable_source_and_output() {
     let _interactive_lock = INTERACTIVE_LOCK.lock().expect("lock interactive tests");
-    let directory = TempDir::new("rpimonitor-e2e-interactive-command");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -208,7 +208,7 @@ fn interactive_helper_validates_executable_source_and_output() {
 #[test]
 fn interactive_helper_reprompts_when_executable_source_is_rejected() {
     let _interactive_lock = INTERACTIVE_LOCK.lock().expect("lock interactive tests");
-    let directory = TempDir::new("rpimonitor-e2e-interactive-reject");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -269,7 +269,7 @@ fn interactive_helper_reprompts_when_executable_source_is_rejected() {
 #[test]
 fn interactive_helper_reprompts_after_invalid_regular_expression() {
     let _interactive_lock = INTERACTIVE_LOCK.lock().expect("lock interactive tests");
-    let directory = TempDir::new("rpimonitor-e2e-interactive-invalid-regex");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -323,7 +323,7 @@ fn interactive_helper_reprompts_after_invalid_regular_expression() {
 #[test]
 fn interactive_helper_reprompts_when_postprocessing_formula_is_rejected() {
     let _interactive_lock = INTERACTIVE_LOCK.lock().expect("lock interactive tests");
-    let directory = TempDir::new("rpimonitor-e2e-interactive-formula-reject");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -380,7 +380,7 @@ fn interactive_helper_prints_dynamic_configuration_template() {
         return;
     }
 
-    let directory = TempDir::new("rpimonitor-e2e-interactive-template");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");

@@ -176,7 +176,7 @@ fn launch_daemon_with_rrd_bounds(
 /// DS min=0 max=100, source echoes 50 → both bounds must be stored in the RRD.
 #[test]
 fn rrd_ds_bounds_are_stored_for_in_range_values() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-bounds-normal");
+    let dir = TempDir::new().expect("create temporary test directory");
     let (daemon, rrd_file) =
         launch_daemon_with_rrd_bounds(dir.path(), "normal_values", "50", "0", "100");
 
@@ -213,7 +213,7 @@ fn rrd_ds_bounds_are_stored_for_in_range_values() {
 /// Unknown (NaN) in the DS.  The `ds[name].min` bound itself must still be 0.
 #[test]
 fn rrd_ds_min_bound_is_zero_even_when_source_is_below_range() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-bounds-below");
+    let dir = TempDir::new().expect("create temporary test directory");
     let (daemon, rrd_file) =
         launch_daemon_with_rrd_bounds(dir.path(), "below_min", "-10", "0", "100");
 
@@ -249,7 +249,7 @@ fn rrd_ds_min_bound_is_zero_even_when_source_is_below_range() {
 /// DS min=0 max=100, source echoes 150 → out-of-range. Bounds must be preserved.
 #[test]
 fn rrd_ds_max_bound_is_100_even_when_source_exceeds_range() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-bounds-above");
+    let dir = TempDir::new().expect("create temporary test directory");
     let (daemon, rrd_file) =
         launch_daemon_with_rrd_bounds(dir.path(), "above_max", "150", "0", "100");
 
@@ -286,7 +286,7 @@ fn rrd_ds_max_bound_is_100_even_when_source_exceeds_range() {
 /// meaning rrdtool accepts any numeric value.
 #[test]
 fn rrd_ds_has_unknown_bounds_when_no_min_max_configured() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-bounds-unset");
+    let dir = TempDir::new().expect("create temporary test directory");
     let datastore = dir.path().join("data");
     let webroot = dir.path().join("web");
     fs::create_dir_all(&webroot).expect("create webroot");

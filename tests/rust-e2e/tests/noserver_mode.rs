@@ -101,7 +101,7 @@ fn assert_json_scalar(json: &str, key: &str, expected: &str) {
 
 #[test]
 fn occupied_web_server_port_reports_startup_error() {
-    let directory = TempDir::new("rpimonitor-e2e-occupied-port");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -141,7 +141,7 @@ fn occupied_web_server_port_reports_startup_error() {
 
 #[test]
 fn no_server_mode_writes_runtime_extracted_and_postprocessed_json() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-runtime");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -196,7 +196,7 @@ fn no_server_mode_writes_runtime_extracted_and_postprocessed_json() {
 
 #[test]
 fn runtime_extraction_handles_multiple_capture_groups_and_postprocessing() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-multiple-groups");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -249,7 +249,7 @@ fn runtime_extraction_handles_multiple_capture_groups_and_postprocessing() {
 
 #[test]
 fn no_match_uses_configured_default_in_dynamic_json() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-no-match");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -304,7 +304,7 @@ fn no_match_uses_configured_default_in_dynamic_json() {
 
 #[test]
 fn runtime_command_expands_previously_extracted_data_values() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-data-expansion");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -357,7 +357,7 @@ fn runtime_command_expands_previously_extracted_data_values() {
 
 #[test]
 fn no_server_mode_writes_static_values_extracted_at_startup() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-static");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -409,7 +409,7 @@ fn no_server_mode_writes_static_values_extracted_at_startup() {
 
 #[test]
 fn no_server_mode_writes_configured_companion_json_files() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-companion-json");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -509,7 +509,7 @@ fn no_server_mode_writes_configured_companion_json_files() {
 
 #[test]
 fn runtime_extraction_reads_flat_files_and_uses_last_matching_line() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-flat-file");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -569,7 +569,7 @@ fn runtime_extraction_reads_flat_files_and_uses_last_matching_line() {
 
 #[test]
 fn read_only_no_server_mode_does_not_write_json_files() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-readonly");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -631,7 +631,7 @@ fn read_only_no_server_mode_does_not_write_json_files() {
 
 #[test]
 fn runtime_timeout_kills_slow_source_and_continues_processing() {
-    let directory = TempDir::new("rpimonitor-e2e-noserver-timeout");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -687,7 +687,7 @@ fn readonly_web_server_serves_static_and_dynamic_json_over_http() {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
 
-    let directory = TempDir::new("rpimonitor-e2e-http-json");
+    let directory = TempDir::new().expect("create temporary test directory");
     let datastore = directory.path().join("data");
     fs::create_dir_all(datastore.join("stat")).expect("create RRD stat directory");
 
@@ -783,7 +783,7 @@ fn readonly_web_server_rejects_unknown_http_path() {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
 
-    let directory = TempDir::new("rpimonitor-e2e-http-404");
+    let directory = TempDir::new().expect("create temporary test directory");
     let datastore = directory.path().join("data");
     fs::create_dir_all(datastore.join("stat")).expect("create RRD stat directory");
 
@@ -864,7 +864,7 @@ fn web_server_serves_existing_static_files_from_webroot() {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
 
-    let directory = TempDir::new("rpimonitor-e2e-http-file");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -1063,7 +1063,7 @@ fn web_server_serves_existing_static_files_from_webroot() {
 fn dynamic_metric_inherits_default_interval_at_runtime() {
     use std::os::unix::fs::PermissionsExt;
 
-    let directory = TempDir::new("rpimonitor-e2e-dynamic-interval");
+    let directory = TempDir::new().expect("create temporary test directory");
     let webroot = directory.path().join("web");
     let datastore = directory.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");

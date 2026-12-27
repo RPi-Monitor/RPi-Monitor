@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use rpimonitor_e2e::{binary_path, run, write_config, TempDir};
 
 fn assert_version_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-version");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let output = run(&[OsString::from(option)], temp_dir.path());
 
     // Native Perl exits 255 for die; Devel::Cover may rewrite this to 2.
@@ -38,7 +38,7 @@ fn long_version_option_prints_version_to_stderr() {
 }
 
 fn assert_address_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-addr");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         temp_dir.path(),
         "cli_options_1.conf",
@@ -78,7 +78,7 @@ fn long_addr_option_sets_web_server_bind_address() {
 }
 
 fn assert_delay_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-delay");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         temp_dir.path(),
         "cli_options_3.conf",
@@ -118,7 +118,7 @@ fn long_delay_option_sets_check_interval() {
 }
 
 fn assert_noserver_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-noserver");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         temp_dir.path(),
         "cli_options_6.conf",
@@ -157,7 +157,7 @@ fn long_noserver_option_disables_web_server() {
 }
 
 fn assert_port_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-port");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         temp_dir.path(),
         "cli_options_7.conf",
@@ -234,7 +234,7 @@ fn long_readonly_option_enables_readonly_mode() {
 }
 
 fn assert_readonly_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-readonly");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     // Each test invocation needs its own datastore because Cargo runs tests concurrently.
     let datastore = temp_dir.path().join("test_readonly");
     let config = write_config(
@@ -279,7 +279,7 @@ fn long_timeout_option_sets_command_timeout() {
 }
 
 fn assert_timeout_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-timeout");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = minimal_config(&temp_dir, "test_timeout");
     let args = [
         OsString::from("-c"),
@@ -313,7 +313,7 @@ fn triple_verbose_option_is_accepted() {
 }
 
 fn assert_verbose_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-verbose");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = minimal_config(&temp_dir, "test_verbose");
     let args = [
         OsString::from("-c"),
@@ -346,7 +346,7 @@ fn assert_verbose_option(option: &str) {
 
 #[test]
 fn keep_option_preserves_existing_log_file() {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-keep");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let log_file = write_config(temp_dir.path(), "existing.log", "Existing log content\n");
     let config = minimal_config(&temp_dir, "test_keep");
     let args = [
@@ -397,7 +397,7 @@ fn short_logfile_option_creates_custom_log_file() {
 }
 
 fn assert_logfile_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-logfile");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = minimal_config(&temp_dir, "test_logfile");
     let log_file = temp_dir.path().join("custom.log");
     let args = [
@@ -427,7 +427,7 @@ fn long_background_option_creates_pid_file() {
 }
 
 fn assert_background_option(option: &str) {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-background");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = minimal_config(&temp_dir, "test_background");
     let pid_file = temp_dir.path().join("test.pid");
     // The default port 8888 may be held by an installed rpimonitord: the test
@@ -515,7 +515,7 @@ fn wait_for_processes_to_stop(pids: &[String], timeout: Duration) -> bool {
 
 #[test]
 fn combined_cli_options_are_reflected_in_configuration_dump() {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-combined");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let log_file = temp_dir.path().join("combined.log");
     let datastore = temp_dir.path().join("datastore");
     let webroot = temp_dir.path().join("web");
@@ -579,7 +579,7 @@ fn combined_cli_options_are_reflected_in_configuration_dump() {
 
 #[test]
 fn zero_values_are_resolved_by_configuration_defaults() {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-falsy");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = minimal_config(&temp_dir, "test_falsy");
     let args = [
         OsString::from("-c"),
@@ -621,7 +621,7 @@ fn zero_values_are_resolved_by_configuration_defaults() {
 
 #[test]
 fn mib_option_emits_configured_snmp_module() {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-mib");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         temp_dir.path(),
         "snmp-mib.conf",
@@ -665,7 +665,7 @@ fn mib_option_emits_configured_snmp_module() {
 
 #[test]
 fn long_mib_option_emits_mib() {
-    let temp_dir = TempDir::new("rpimonitor-e2e-cli-long-mib");
+    let temp_dir = TempDir::new().expect("create temporary test directory");
     let config = write_config(temp_dir.path(), "snmp-mib.conf", "");
     let output = run(
         &[

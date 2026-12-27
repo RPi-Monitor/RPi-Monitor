@@ -139,7 +139,7 @@ fn setup_dirs(dir: &std::path::Path) {
 /// Background mode must write at least one valid PID to the pid file.
 #[test]
 fn background_mode_creates_pid_file_with_valid_content() {
-    let dir = TempDir::new("rpimonitor-e2e-daemon-pid");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
 
     let config = write_config(
@@ -193,7 +193,7 @@ fn background_mode_creates_pid_file_with_valid_content() {
 
 #[test]
 fn background_mode_reports_invalid_pid_file_path() {
-    let dir = TempDir::new("rpimonitor-e2e-daemon-invalid-pid");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
 
     let log_file = dir.path().join("daemon.log");
@@ -238,7 +238,7 @@ fn background_mode_reports_invalid_pid_file_path() {
 /// The PID recorded in the file must be different from the test process PID.
 #[test]
 fn daemonized_process_has_different_pid_than_test_process() {
-    let dir = TempDir::new("rpimonitor-e2e-daemon-detach");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
 
     let config = write_config(
@@ -287,7 +287,7 @@ fn daemonized_process_has_different_pid_than_test_process() {
 /// `test_stop_handles_graceful_shutdown` (Python) — SIGTERM variant
 #[test]
 fn daemon_terminates_gracefully_on_sigterm() {
-    let dir = TempDir::new("rpimonitor-e2e-daemon-sigterm");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
 
     let config = write_config(
@@ -331,7 +331,7 @@ fn daemon_terminates_gracefully_on_sigterm() {
 /// `test_stop_handles_graceful_shutdown` (Python) — SIGINT variant
 #[test]
 fn daemon_terminates_gracefully_on_sigint() {
-    let dir = TempDir::new("rpimonitor-e2e-daemon-sigint");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
 
     let config = write_config(
@@ -405,7 +405,7 @@ fn daemon_terminates_gracefully_on_sigint() {
 /// `-s` (show) dies after printing config; it must not call writePID.
 #[test]
 fn show_mode_with_background_flag_does_not_create_pid_file() {
-    let dir = TempDir::new("rpimonitor-e2e-daemon-show-pid");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
 
     let config = write_config(
@@ -450,7 +450,7 @@ fn show_mode_with_background_flag_does_not_create_pid_file() {
 /// After SIGUSR1, the daemon logs "Change loglevel to 1" in its log file.
 #[test]
 fn sigusr1_increments_loglevel_and_logs_new_level() {
-    let dir = TempDir::new("rpimonitor-e2e-sigusr1");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
     let log_file = dir.path().join("sigusr1.log");
 
@@ -503,7 +503,7 @@ fn sigusr1_increments_loglevel_and_logs_new_level() {
 /// Start with `-v` (loglevel=1), send SIGUSR2 → daemon logs "Change loglevel to 0".
 #[test]
 fn sigusr2_decrements_loglevel_and_logs_new_level() {
-    let dir = TempDir::new("rpimonitor-e2e-sigusr2");
+    let dir = TempDir::new().expect("create temporary test directory");
     setup_dirs(dir.path());
     let log_file = dir.path().join("sigusr2.log");
 

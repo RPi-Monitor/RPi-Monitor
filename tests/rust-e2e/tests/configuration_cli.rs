@@ -23,7 +23,7 @@ fn show_configuration(directory: &TempDir, files: &[&str]) -> String {
 
 #[test]
 fn comments_and_blank_lines_are_ignored_when_loading_configuration() {
-    let directory = TempDir::new("rpimonitor-config-comments");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "comments.conf",
@@ -44,7 +44,7 @@ fn comments_and_blank_lines_are_ignored_when_loading_configuration() {
 
 #[test]
 fn included_configuration_is_loaded_after_the_parent_file() {
-    let directory = TempDir::new("rpimonitor-config-include");
+    let directory = TempDir::new().expect("create temporary test directory");
     let child = write_config(directory.path(), "included.conf", "dynamic.1.name=child\n");
     let parent = write_config(
         directory.path(),
@@ -71,7 +71,7 @@ fn included_configuration_is_loaded_after_the_parent_file() {
 
 #[test]
 fn missing_include_target_does_not_prevent_startup() {
-    let directory = TempDir::new("rpimonitor-config-missing-include");
+    let directory = TempDir::new().expect("create temporary test directory");
     let parent = write_config(
         directory.path(),
         "parent.conf",
@@ -91,7 +91,7 @@ fn missing_include_target_does_not_prevent_startup() {
 
 #[test]
 fn combined_interval_is_visible_in_the_loaded_configuration() {
-    let directory = TempDir::new("rpimonitor-interval-lcm");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "intervals.conf",
@@ -108,7 +108,7 @@ fn combined_interval_is_visible_in_the_loaded_configuration() {
 
 #[test]
 fn nested_keys_and_values_containing_equals_are_preserved() {
-    let directory = TempDir::new("rpimonitor-config-nested");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "nested.conf",

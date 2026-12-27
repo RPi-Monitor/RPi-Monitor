@@ -16,7 +16,7 @@ use rpimonitor_e2e::{run, write_config, TempDir};
 /// `test_maxinterval_is_lcm_of_dynamic_intervals` (Python — PERL_AND_RUST)
 #[test]
 fn maxinterval_equals_lcm_of_all_dynamic_intervals() {
-    let dir = TempDir::new("rpimonitor-e2e-lcm");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     std::fs::create_dir_all(&webroot).expect("create webroot");
@@ -84,7 +84,7 @@ fn maxinterval_equals_lcm_of_all_dynamic_intervals() {
 /// Boundary: a single interval must set maxinterval to itself.
 #[test]
 fn maxinterval_with_single_dynamic_metric_equals_that_interval() {
-    let dir = TempDir::new("rpimonitor-e2e-lcm-single");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     std::fs::create_dir_all(&webroot).expect("create webroot");
@@ -133,7 +133,7 @@ fn maxinterval_with_single_dynamic_metric_equals_that_interval() {
 /// Use 7 and 11 (coprime primes): LCM = 77.
 #[test]
 fn maxinterval_of_two_coprime_intervals_equals_their_product() {
-    let dir = TempDir::new("rpimonitor-e2e-lcm-coprime");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     std::fs::create_dir_all(&webroot).expect("create webroot");

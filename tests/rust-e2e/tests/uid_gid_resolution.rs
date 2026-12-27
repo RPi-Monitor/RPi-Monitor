@@ -102,7 +102,7 @@ fn daemon_assigns_empty_rrd_to_configured_user_and_group() {
         .parse::<u32>()
         .expect("process GID should be numeric");
 
-    let directory = TempDir::new("rpimonitor-e2e-uid-gid");
+    let directory = TempDir::new().expect("create temporary test directory");
     let datastore = directory.path().join("data");
     let webroot = directory.path().join("web");
     fs::create_dir_all(&datastore).expect("create isolated datastore");
