@@ -65,4 +65,5 @@ name = "uid_gid_resolution"
 path = "tests/uid_gid_resolution.rs"
 
 [dependencies]
+serde_json = "1"
 tempfile = "3"
