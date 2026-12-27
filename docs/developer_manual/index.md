@@ -20,5 +20,5 @@ other modules. The `web` and `snmp` modules are in-process; only the
 
 The [Target architecture](target-architecture.md) chapter describes the design
 principles, component roles and operating flows in full. The
-[Configuration](how-it-works.md) chapter documents the configuration code that
+[Configuration](configuration.md) chapter documents the configuration code that
 is implemented in the repository.

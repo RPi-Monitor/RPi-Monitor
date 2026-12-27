@@ -2,5 +2,5 @@
 
 [Introduction](index.md)
 
-- [Configuration](how-it-works.md)
+- [Configuration](configuration.md)
 - [Target architecture](target-architecture.md)
