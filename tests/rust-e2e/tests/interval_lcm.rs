@@ -11,7 +11,7 @@
 ///   GCD(12, 24, 30) = 6   ≠  LCM(12, 24, 30) = 120.
 use std::ffi::OsString;
 
-use rpimonitor_e2e::{run, write_config, TempDir};
+use rpimonitor_e2e::{parse_configuration_dump, run, write_config, TempDir};
 
 /// `test_maxinterval_is_lcm_of_dynamic_intervals` (Python — PERL_AND_RUST)
 #[test]
@@ -63,22 +63,24 @@ fn maxinterval_equals_lcm_of_all_dynamic_intervals() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let dump = parse_configuration_dump(&output.stdout);
 
     // Primary assertion: maxinterval must equal the LCM, not the GCD.
     // LCM(12, 24, 30) = 120 ; GCD(12, 24, 30) = 6.
-    assert!(
-        stdout.contains("'maxinterval' => 120"),
-        "maxinterval should equal LCM(12,24,30)=120; stdout:\n{stdout}"
+    assert_eq!(
+        dump["maxinterval"].as_str(),
+        Some("120"),
+        "maxinterval should equal LCM(12,24,30)=120; dump:\n{dump}"
     );
 
-    // All three metrics must have been loaded.
-    for metric in ["cpu_temp", "memory_usage", "disk_space"] {
-        assert!(
-            stdout.contains(metric),
-            "metric '{metric}' not found in -s dump; stdout:\n{stdout}"
-        );
-    }
+    // All three metrics must have been loaded in configuration order.
+    let names: Vec<&str> = dump["dynamic"]
+        .as_array()
+        .expect("dynamic entries should be an array")
+        .iter()
+        .filter_map(|entry| entry["name"].as_str())
+        .collect();
+    assert_eq!(names, ["cpu_temp", "memory_usage", "disk_space"]);
 }
 
 /// Boundary: a single interval must set maxinterval to itself.
@@ -120,10 +122,11 @@ fn maxinterval_with_single_dynamic_metric_equals_that_interval() {
         output.status.code()
     );
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("'maxinterval' => 7"),
-        "single interval 7 should produce maxinterval=7; stdout:\n{stdout}"
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["maxinterval"].as_str(),
+        Some("7"),
+        "single interval 7 should produce maxinterval=7; dump:\n{dump}"
     );
 }
 
@@ -173,10 +176,11 @@ fn maxinterval_of_two_coprime_intervals_equals_their_product() {
         output.status.code()
     );
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let dump = parse_configuration_dump(&output.stdout);
     // LCM(7,11) = 77
-    assert!(
-        stdout.contains("'maxinterval' => 77"),
-        "LCM(7,11) should be 77; stdout:\n{stdout}"
+    assert_eq!(
+        dump["maxinterval"].as_str(),
+        Some("77"),
+        "LCM(7,11) should be 77; dump:\n{dump}"
     );
 }

@@ -1,8 +1,9 @@
 use std::ffi::OsString;
 
-use rpimonitor_e2e::{run, write_config, TempDir};
+use rpimonitor_e2e::{parse_configuration_dump, run, write_config, TempDir};
+use serde_json::Value;
 
-fn show_configuration(directory: &TempDir, files: &[&str]) -> String {
+fn show_configuration(directory: &TempDir, files: &[&str]) -> Value {
     let mut args = Vec::new();
     for file in files {
         args.push(OsString::from("-c"));
@@ -18,7 +19,7 @@ fn show_configuration(directory: &TempDir, files: &[&str]) -> String {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
-    String::from_utf8(output.stdout).expect("configuration dump should be UTF-8")
+    parse_configuration_dump(&output.stdout)
 }
 
 #[test]
@@ -32,13 +33,11 @@ fn comments_and_blank_lines_are_ignored_when_loading_configuration() {
 
     let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
+    assert_eq!(output["dynamic"][0]["name"].as_str(), Some("load"));
+    let text = output.to_string();
     assert!(
-        output.contains("'name' => 'load'"),
-        "missing configured item: {output}"
-    );
-    assert!(
-        !output.contains("whole-line comment"),
-        "comment leaked into config: {output}"
+        !text.contains("whole-line comment"),
+        "comment leaked into config: {text}"
     );
 }
 
@@ -57,16 +56,13 @@ fn included_configuration_is_loaded_after_the_parent_file() {
         &[parent.to_str().expect("UTF-8 parent config path")],
     );
 
-    let parent_position = output
-        .find("'name' => 'parent'")
-        .expect("parent entry missing");
-    let child_position = output
-        .find("'name' => 'child'")
-        .expect("included entry missing");
-    assert!(
-        parent_position < child_position,
-        "included file should be loaded after parent: {output}"
-    );
+    let names: Vec<&str> = output["dynamic"]
+        .as_array()
+        .expect("dynamic entries should be an array")
+        .iter()
+        .filter_map(|entry| entry["name"].as_str())
+        .collect();
+    assert_eq!(names, ["parent", "child"]);
 }
 
 #[test]
@@ -83,10 +79,7 @@ fn missing_include_target_does_not_prevent_startup() {
         &[parent.to_str().expect("UTF-8 parent config path")],
     );
 
-    assert!(
-        output.contains("'name' => 'parent'"),
-        "parent config was not loaded: {output}"
-    );
+    assert_eq!(output["dynamic"][0]["name"].as_str(), Some("parent"));
 }
 
 #[test]
@@ -100,8 +93,9 @@ fn combined_interval_is_visible_in_the_loaded_configuration() {
 
     let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
-    assert!(
-        output.contains("'maxinterval' => 6"),
+    assert_eq!(
+        output["maxinterval"].as_str(),
+        Some("6"),
         "expected combined interval 6 for intervals 2 and 3: {output}"
     );
 }
@@ -117,15 +111,45 @@ fn nested_keys_and_values_containing_equals_are_preserved() {
 
     let output = show_configuration(&directory, &[config.to_str().expect("UTF-8 config path")]);
 
-    for expected in [
-        "'title' => 'Monitor'",
-        "'name' => 'load'",
-        "'source' => '/proc/loadavg'",
-        "'postprocess' => '$1*2'",
-    ] {
-        assert!(
-            output.contains(expected),
-            "missing {expected:?} in configuration dump: {output}"
-        );
-    }
+    assert_eq!(output["web"]["page"]["title"].as_str(), Some("Monitor"));
+    assert_eq!(output["dynamic"][0]["name"].as_str(), Some("load"));
+    assert_eq!(
+        output["dynamic"][0]["source"].as_str(),
+        Some("/proc/loadavg")
+    );
+    assert_eq!(output["dynamic"][0]["postprocess"].as_str(), Some("$1*2"));
+}
+
+#[test]
+fn long_show_option_prints_configuration_dump_and_loglevel() {
+    let directory = TempDir::new().expect("create temporary test directory");
+    let config = write_config(directory.path(), "show.conf", "dynamic.1.name=load\n");
+
+    let output = run(
+        &[
+            OsString::from("-c"),
+            config.into_os_string(),
+            OsString::from("--show"),
+        ],
+        directory.path(),
+    );
+
+    assert!(
+        matches!(output.status.code(), Some(0)),
+        "--show exited unexpectedly: {:?}; stdout={:?}; stderr={:?}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["dynamic"][0]["name"].as_str(),
+        Some("load"),
+        "--show did not print the loaded configuration: {dump}"
+    );
+    let stderr = String::from_utf8(output.stderr).expect("stderr should be UTF-8");
+    assert!(
+        stderr.contains("loglevel = 0"),
+        "--show did not report the log level on stderr: {stderr:?}"
+    );
 }

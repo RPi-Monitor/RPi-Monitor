@@ -3,7 +3,7 @@ use std::net::TcpListener;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rpimonitor_e2e::{binary_path, run, write_config, TempDir};
+use rpimonitor_e2e::{binary_path, parse_configuration_dump, run, write_config, TempDir};
 
 fn assert_version_option(option: &str) {
     let temp_dir = TempDir::new().expect("create temporary test directory");
@@ -60,10 +60,11 @@ fn assert_address_option(option: &str) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("stdout should be UTF-8");
-    assert!(
-        stdout.contains("'addr' => '127.0.0.1'"),
-        "{option}: address not set correctly; stdout={stdout:?}"
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["daemon"]["addr"].as_str(),
+        Some("127.0.0.1"),
+        "{option}: address not set correctly; dump={dump}"
     );
 }
 
@@ -100,10 +101,11 @@ fn assert_delay_option(option: &str) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("stdout should be UTF-8");
-    assert!(
-        stdout.contains("'delay' => '3'"),
-        "{option}: delay not set correctly; stdout={stdout:?}"
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["daemon"]["delay"].as_str(),
+        Some("3"),
+        "{option}: delay not set correctly; dump={dump}"
     );
 }
 
@@ -139,10 +141,11 @@ fn assert_noserver_option(option: &str) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("stdout should be UTF-8");
-    assert!(
-        stdout.contains("'noserver' => 1"),
-        "{option}: noserver flag not set correctly; stdout={stdout:?}"
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["daemon"]["noserver"].as_str(),
+        Some("1"),
+        "{option}: noserver flag not set correctly; dump={dump}"
     );
 }
 
@@ -179,10 +182,11 @@ fn assert_port_option(option: &str) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("stdout should be UTF-8");
-    assert!(
-        stdout.contains("'port' => '9999'"),
-        "{option}: port not set correctly; stdout={stdout:?}"
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["daemon"]["port"].as_str(),
+        Some("9999"),
+        "{option}: port not set correctly; dump={dump}"
     );
 }
 
@@ -261,10 +265,11 @@ fn assert_readonly_option(option: &str) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("stdout should be UTF-8");
-    assert!(
-        stdout.contains("'readonly' => 1"),
-        "{option}: readonly flag not set correctly; stdout={stdout:?}"
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["daemon"]["readonly"].as_str(),
+        Some("1"),
+        "{option}: readonly flag not set correctly; dump={dump}"
     );
 }
 
@@ -290,10 +295,11 @@ fn assert_timeout_option(option: &str) {
     ];
     let output = run(&args, temp_dir.path());
     assert_cli_success_or_expected_exit(option, &output);
-    let stdout = String::from_utf8(output.stdout).expect("stdout should be UTF-8");
-    assert!(
-        stdout.contains("'timeout' => '15'"),
-        "{option}: timeout not set correctly; stdout={stdout:?}"
+    let dump = parse_configuration_dump(&output.stdout);
+    assert_eq!(
+        dump["daemon"]["timeout"].as_str(),
+        Some("15"),
+        "{option}: timeout not set correctly; dump={dump}"
     );
 }
 
@@ -556,24 +562,26 @@ fn combined_cli_options_are_reflected_in_configuration_dump() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("configuration dump should be UTF-8");
-    for expected in [
-        "'addr' => '127.0.0.1'",
-        "'port' => '8899'",
-        "'delay' => '2'",
-        "'timeout' => '3'",
-        "'noserver' => 1",
-        "'readonly' => 1",
-        "'keeplogfile' => 1",
+    let dump = parse_configuration_dump(&output.stdout);
+    for (key, expected) in [
+        ("addr", "127.0.0.1"),
+        ("port", "8899"),
+        ("delay", "2"),
+        ("timeout", "3"),
+        ("noserver", "1"),
+        ("readonly", "1"),
+        ("keeplogfile", "1"),
     ] {
-        assert!(
-            stdout.contains(expected),
-            "combined options: missing {expected:?}; stdout={stdout}"
+        assert_eq!(
+            dump["daemon"][key].as_str(),
+            Some(expected),
+            "combined options: missing {key:?}; dump={dump}"
         );
     }
-    assert!(
-        stdout.contains(&format!("'logfile' => '{}'", log_file.display())),
-        "combined options: custom log file missing; stdout={stdout}"
+    assert_eq!(
+        dump["daemon"]["logfile"].as_str(),
+        Some(log_file.to_str().expect("UTF-8 log file path")),
+        "combined options: custom log file missing; dump={dump}"
     );
 }
 
@@ -604,17 +612,18 @@ fn zero_values_are_resolved_by_configuration_defaults() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("configuration dump should be UTF-8");
-    for expected in [
-        "'addr' => '0.0.0.0'",
-        "'port' => 8888",
-        "'delay' => '1'",
-        "'timeout' => 5",
-        "'readonly' => 1",
+    let dump = parse_configuration_dump(&output.stdout);
+    for (key, expected) in [
+        ("addr", "0.0.0.0"),
+        ("port", "8888"),
+        ("delay", "1"),
+        ("timeout", "5"),
+        ("readonly", "1"),
     ] {
-        assert!(
-            stdout.contains(expected),
-            "zero-valued CLI options should resolve as expected; missing {expected:?}: {stdout}"
+        assert_eq!(
+            dump["daemon"][key].as_str(),
+            Some(expected),
+            "zero-valued CLI options should resolve as expected; missing {key:?}: {dump}"
         );
     }
 }

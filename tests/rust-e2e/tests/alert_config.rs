@@ -10,7 +10,7 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rpimonitor_e2e::{run, write_config, TempDir};
+use rpimonitor_e2e::{parse_configuration_dump, run, write_config, TempDir};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -148,20 +148,19 @@ fn alert_configuration_fields_appear_in_show_dump() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    for needle in [
-        "'active' => 'data.uptime>5'",
-        "'trigger' => 'data.test_temperature>30'",
-        // Numeric values may be serialised as strings ('10') or integers (10)
-        // depending on how Perl Data::Dumper represents them.  Accept both by
-        // checking the key name prefix only.
-        "'maxalertduration' =>",
-        "'cancelvalidation' =>",
-        "'resendperiod' =>",
+    let dump = parse_configuration_dump(&output.stdout);
+    let alert = &dump["alert"]["high_temp"];
+    assert_eq!(alert["active"].as_str(), Some("data.uptime>5"));
+    assert_eq!(alert["trigger"].as_str(), Some("data.test_temperature>30"));
+    for (key, expected) in [
+        ("maxalertduration", "10"),
+        ("cancelvalidation", "5"),
+        ("resendperiod", "30"),
     ] {
-        assert!(
-            stdout.contains(needle),
-            "show dump missing alert field {needle:?};\nstdout:\n{stdout}"
+        assert_eq!(
+            alert[key].as_str(),
+            Some(expected),
+            "show dump missing alert field {key:?};\ndump:\n{dump}"
         );
     }
 }

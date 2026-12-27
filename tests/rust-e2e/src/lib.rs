@@ -5,6 +5,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use serde_json::Value;
+
 const PERL_BINARY_RELATIVE_PATH: &str = "src/usr/bin/rpimonitord";
 const RUST_BINARY_RELATIVE_PATH: &str = "target/debug/rpimonitord";
 
@@ -119,6 +121,119 @@ pub fn run_with_stdin(args: &[OsString], working_dir: &Path, input: &[u8]) -> Ou
     run_program_with_stdin(&binary_path(), args, working_dir, input)
 }
 
+/// Parse a `-s`/`--show` configuration dump into canonical JSON.
+///
+/// Rust emits JSON directly. The Perl reference still emits `Data::Dumper`
+/// text, which is converted through Perl itself and expanded into the same
+/// semantic representation. Numeric scalars are normalized to strings because
+/// Perl does not distinguish numbers from text scalars in its model.
+pub fn parse_configuration_dump(stdout: &[u8]) -> Value {
+    let text = std::str::from_utf8(stdout).expect("configuration dump should be UTF-8");
+    let value = if text.trim_start().starts_with('{') {
+        serde_json::from_str(text).expect("parse Rust configuration JSON dump")
+    } else {
+        parse_perl_dump(text)
+    };
+    normalize_scalars(value)
+}
+
+fn parse_perl_dump(text: &str) -> Value {
+    let mut child = Command::new("perl")
+        .args(["-e", PERL_DUMP_TO_JSON])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch perl to convert Data::Dumper output");
+    child
+        .stdin
+        .take()
+        .expect("open perl stdin")
+        .write_all(text.as_bytes())
+        .expect("write Data::Dumper output to perl");
+    let output = child.wait_with_output().expect("wait for perl conversion");
+    assert!(
+        output.status.success(),
+        "Data::Dumper conversion failed: status={:?}; stderr={}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("parse converted Perl configuration JSON")
+}
+
+fn normalize_scalars(value: Value) -> Value {
+    match value {
+        Value::Number(number) => Value::String(number.to_string()),
+        Value::Array(items) => Value::Array(items.into_iter().map(normalize_scalars).collect()),
+        Value::Object(entries) => Value::Object(
+            entries
+                .into_iter()
+                .map(|(key, item)| (key, normalize_scalars(item)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+const PERL_DUMP_TO_JSON: &str = r#"
+use strict;
+use warnings;
+use JSON;
+use Scalar::Util qw(reftype);
+
+local $/;
+my $src = <STDIN>;
+my @refs;
+$src =~ s/\$VAR1->((?:\{(?:'(?:\\.|[^'])*'|\d+)\}|\[\d+\])+)/push_ref($1)/ge;
+my $VAR1;
+eval $src or die $@;
+my $resolved = resolve($VAR1);
+print JSON->new->canonical->utf8->allow_nonref->encode($resolved);
+
+sub push_ref {
+    my ($path) = @_;
+    push @refs, $path;
+    return '"__RPIMONITOR_REF_' . $#refs . '__"';
+}
+
+sub resolve_path {
+    my ($path) = @_;
+    my $node = $VAR1;
+    while ($path =~ /\G(?:\{'((?:\\.|[^'])*)'\}|\[(\d+)\])/gc) {
+        if (defined $1) {
+            my $key = $1;
+            $key =~ s/\\(.)/$1/g;
+            $node = $node->{$key};
+        } else {
+            $node = $node->[$2];
+        }
+    }
+    return $node;
+}
+
+sub resolve {
+    my ($node) = @_;
+    my $t = reftype($node);
+    if (!defined $t) {
+        if (defined $node && $node =~ /^__RPIMONITOR_REF_(\d+)__$/) {
+            return resolve(resolve_path($refs[$1]));
+        }
+        return $node;
+    }
+    if ($t eq 'HASH') {
+        my %out;
+        for my $k (keys %$node) {
+            $out{$k} = resolve($node->{$k});
+        }
+        return \%out;
+    }
+    if ($t eq 'ARRAY') {
+        return [ map { resolve($_) } @$node ];
+    }
+    return $node;
+}
+"#;
+
 /// Run a named rpimonitord entry point with scripted standard input.
 pub fn run_program_with_stdin(
     program: &Path,
@@ -139,4 +254,41 @@ pub fn run_program_with_stdin(
         .write_all(input)
         .expect("write scripted stdin");
     child.wait_with_output().expect("wait for rpimonitord")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn converts_perl_data_dumper_output_and_expands_shared_references() {
+        let dump = r#"$VAR1 = bless( {
+  'text' => 'x\'y\\z',
+  'number' => 42,
+  'list' => [
+    {
+      'name' => 'load'
+    },
+    undef,
+    '0'
+  ],
+  'shared' => $VAR1->{'list'}[0],
+  'empty' => {},
+  'none' => undef
+}, 'Configuration' );
+"#;
+        let value = parse_configuration_dump(dump.as_bytes());
+        assert_eq!(
+            value,
+            json!({
+                "text": "x'y\\z",
+                "number": "42",
+                "list": [{"name": "load"}, null, "0"],
+                "shared": {"name": "load"},
+                "empty": {},
+                "none": null
+            })
+        );
+    }
 }
