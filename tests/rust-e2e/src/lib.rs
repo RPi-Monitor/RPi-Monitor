@@ -196,8 +196,12 @@ use warnings;
 use JSON;
 use Scalar::Util qw(reftype);
 
+binmode STDIN, ':encoding(UTF-8)';
+
 local $/;
 my $src = <STDIN>;
+my $sentinel = '__RPIMONITOR_REF_';
+$sentinel .= '_' while index($src, $sentinel) >= 0;
 my @refs;
 $src =~ s/\$VAR1->((?:\{(?:'(?:\\.|[^'])*'|\d+)\}|\[\d+\])+)/push_ref($1)/ge;
 my $VAR1;
@@ -208,7 +212,7 @@ print JSON->new->canonical->utf8->allow_nonref->encode($resolved);
 sub push_ref {
     my ($path) = @_;
     push @refs, $path;
-    return '"__RPIMONITOR_REF_' . $#refs . '__"';
+    return '"' . $sentinel . $#refs . '__"';
 }
 
 sub resolve_path {
@@ -230,7 +234,7 @@ sub resolve {
     my ($node) = @_;
     my $t = reftype($node);
     if (!defined $t) {
-        if (defined $node && $node =~ /^__RPIMONITOR_REF_(\d+)__$/) {
+        if (defined $node && $node =~ /^\Q$sentinel\E(\d+)__$/) {
             return resolve(resolve_path($refs[$1]));
         }
         return $node;
@@ -281,6 +285,7 @@ mod tests {
         let dump = r#"$VAR1 = bless( {
   'text' => 'x\'y\\z',
   'number' => 42,
+  'accent' => 'café',
   'list' => [
     {
       'name' => 'load'
@@ -299,10 +304,34 @@ mod tests {
             json!({
                 "text": "x'y\\z",
                 "number": "42",
+                "accent": "café",
                 "list": [{"name": "load"}, null, "0"],
                 "shared": {"name": "load"},
                 "empty": {},
                 "none": null
+            })
+        );
+    }
+
+    #[test]
+    fn preserves_values_that_match_the_reference_marker_prefix() {
+        let dump = r#"$VAR1 = bless( {
+  'literal' => '__RPIMONITOR_REF_0__',
+  'list' => [
+    {
+      'name' => 'load'
+    }
+  ],
+  'shared' => $VAR1->{'list'}[0]
+}, 'Configuration' );
+"#;
+        let value = parse_configuration_dump(dump.as_bytes());
+        assert_eq!(
+            value,
+            json!({
+                "literal": "__RPIMONITOR_REF_0__",
+                "list": [{"name": "load"}],
+                "shared": {"name": "load"}
             })
         );
     }
