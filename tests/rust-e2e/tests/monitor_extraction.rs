@@ -9,7 +9,7 @@ fn show_dynamic_configuration(
     default: &str,
     name: &str,
 ) -> String {
-    let directory = TempDir::new("rpimonitor-extraction-config");
+    let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(
         directory.path(),
         "extraction.conf",

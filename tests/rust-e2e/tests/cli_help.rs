@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use rpimonitor_e2e::{run, TempDir};
 
 fn assert_help_option(option: &str) {
-    let directory = TempDir::new("rpimonitor-e2e-help");
+    let directory = TempDir::new().expect("create temporary test directory");
     let output = run(&[OsString::from(option)], directory.path());
 
     assert!(

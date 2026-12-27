@@ -4,8 +4,6 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-# Standalone test harness; no third-party dependencies.
-
 [[test]]
 name = "cli_options"
 path = "tests/cli_options.rs"
@@ -65,3 +63,6 @@ path = "tests/rrd_min_max.rs"
 [[test]]
 name = "uid_gid_resolution"
 path = "tests/uid_gid_resolution.rs"
+
+[dependencies]
+tempfile = "3"

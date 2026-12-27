@@ -98,7 +98,7 @@ fn wait_for_file_content(
 /// appear verbatim in the `-s` dump.
 #[test]
 fn alert_configuration_fields_appear_in_show_dump() {
-    let dir = TempDir::new("rpimonitor-e2e-alert-config");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -176,7 +176,7 @@ fn alert_configuration_fields_appear_in_show_dump() {
 /// and its file side effect (a known marker string) must appear on disk.
 #[test]
 fn alert_raisecommand_writes_marker_file_when_trigger_fires() {
-    let dir = TempDir::new("rpimonitor-e2e-alert-raise");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -265,7 +265,7 @@ fn alert_raisecommand_writes_marker_file_when_trigger_fires() {
 fn alert_fires_when_compound_trigger_conditions_are_all_true() {
     use std::net::TcpListener;
 
-    let dir = TempDir::new("rpimonitor-e2e-alert-compound");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -356,7 +356,7 @@ fn alert_cancelcommand_runs_after_trigger_clears() {
     use std::net::TcpListener;
     use std::os::unix::fs::PermissionsExt;
 
-    let dir = TempDir::new("rpimonitor-e2e-alert-cancel");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -465,7 +465,7 @@ fn alert_command_timeout_does_not_stop_daemon_processing() {
     use std::net::TcpListener;
     use std::os::unix::fs::PermissionsExt;
 
-    let dir = TempDir::new("rpimonitor-e2e-alert-timeout");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -574,7 +574,7 @@ fn alert_command_timeout_does_not_stop_daemon_processing() {
 fn alert_raisecommand_repeats_after_resend_period() {
     use std::net::TcpListener;
 
-    let dir = TempDir::new("rpimonitor-e2e-alert-resend");
+    let dir = TempDir::new().expect("create temporary test directory");
     let webroot = dir.path().join("web");
     let datastore = dir.path().join("data");
     fs::create_dir_all(&webroot).expect("create webroot");

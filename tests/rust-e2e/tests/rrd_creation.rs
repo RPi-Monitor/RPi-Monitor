@@ -137,7 +137,7 @@ fn assert_rra_value(info: &str, index: usize, field: &str, expected: &str) {
 ///   2. create `<datastore>/stat/empty.rrd` with the standard schema.
 #[test]
 fn daemon_creates_rrd_stat_directory_and_empty_rrd() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-empty");
+    let dir = TempDir::new().expect("create temporary test directory");
     let datastore = dir.path().join("data");
     let webroot = dir.path().join("web");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -216,7 +216,7 @@ fn daemon_creates_rrd_stat_directory_and_empty_rrd() {
 
 #[test]
 fn daemon_preserves_existing_dynamic_rrd() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-existing-dynamic");
+    let dir = TempDir::new().expect("create temporary test directory");
     let datastore = dir.path().join("data");
     let webroot = dir.path().join("web");
     let stat_dir = datastore.join("stat");
@@ -287,7 +287,7 @@ fn daemon_preserves_existing_dynamic_rrd() {
 
 #[test]
 fn daemon_creates_dynamic_rrd_with_expected_archive_configuration() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-rra");
+    let dir = TempDir::new().expect("create temporary test directory");
     let datastore = dir.path().join("data");
     let webroot = dir.path().join("web");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -378,7 +378,7 @@ fn daemon_creates_derive_rrd_for_dynamic_metric() {
 
 #[test]
 fn daemon_stores_unknown_rrd_value_when_dynamic_source_does_not_match() {
-    let dir = TempDir::new("rpimonitor-e2e-rrd-unknown");
+    let dir = TempDir::new().expect("create temporary test directory");
     let datastore = dir.path().join("data");
     let webroot = dir.path().join("web");
     fs::create_dir_all(&webroot).expect("create webroot");
@@ -452,9 +452,8 @@ fn daemon_stores_unknown_rrd_value_when_dynamic_source_does_not_match() {
 
 fn assert_dynamic_rrd_type(rrd_type: &str) {
     let metric_name = format!("temperature_{}", rrd_type.to_lowercase());
-    let prefix = format!("rpimonitor-e2e-rrd-{}", rrd_type.to_lowercase());
 
-    let dir = TempDir::new(&prefix);
+    let dir = TempDir::new().expect("create temporary test directory");
     let datastore = dir.path().join("data");
     let webroot = dir.path().join("web");
     fs::create_dir_all(&webroot).expect("create webroot");

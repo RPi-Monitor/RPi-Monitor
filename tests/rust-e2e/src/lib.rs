@@ -4,7 +4,6 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const PERL_BINARY_RELATIVE_PATH: &str = "src/usr/bin/rpimonitord";
 const RUST_BINARY_RELATIVE_PATH: &str = "target/debug/rpimonitord";
@@ -44,30 +43,7 @@ pub fn binary_path() -> PathBuf {
     }
 }
 
-/// A temporary directory removed when the value is dropped.
-pub struct TempDir(PathBuf);
-
-impl TempDir {
-    pub fn new(prefix: &str) -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock is before UNIX epoch")
-            .as_nanos();
-        let path = env::temp_dir().join(format!("{prefix}-{}-{nonce}", std::process::id()));
-        fs::create_dir(&path).expect("create isolated working directory");
-        Self(path)
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+pub use tempfile::TempDir;
 
 /// Write a test configuration file and return its path.
 pub fn write_config(directory: &Path, name: &str, content: &str) -> PathBuf {
