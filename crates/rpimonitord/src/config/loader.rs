@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,15 @@ pub struct LoadEvent {
     pub kind: LoadEventKind,
     pub loc: Option<Loc>,
     pub message: String,
+}
+
+impl fmt::Display for LoadEvent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.loc {
+            Some(loc) => write!(formatter, "{}: {}", loc, self.message),
+            None => write!(formatter, "{}", self.message),
+        }
+    }
 }
 
 /// Result of loading configuration files.
@@ -1047,45 +1057,20 @@ fn resolve_account_id(
 mod tests {
     use super::*;
     use crate::config::tree::{NodeShape, ScalarDisplay};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tempfile::TempDir;
 
-    static NEXT_FIXTURE_ID: AtomicUsize = AtomicUsize::new(0);
-
-    struct TestDir {
-        path: PathBuf,
+    trait FixtureExt {
+        fn write(&self, name: &str, content: &str) -> PathBuf;
     }
 
-    impl TestDir {
-        fn new(name: &str) -> Self {
-            let id = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "rpimonitord-config-test-{}-{}-{}",
-                std::process::id(),
-                name,
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("create test fixture directory");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-
+    impl FixtureExt for TempDir {
         fn write(&self, name: &str, content: &str) -> PathBuf {
-            let path = self.path.join(name);
+            let path = self.path().join(name);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).expect("create fixture parent directory");
             }
             fs::write(&path, content).expect("write fixture file");
             path
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
         }
     }
 
@@ -1141,7 +1126,7 @@ mod tests {
 
     #[test]
     fn parses_comments_blank_lines_and_first_equals() {
-        let fixture = TestDir::new("syntax");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "syntax.conf",
             "# comment\n   # indented comment\n\nweb.page.title=Monitor=Status\ndynamic.1.name=load\ndynamic.1.postprocess=$1==0?1:2\ndynamic.1.source=printf a=b\n",
@@ -1184,7 +1169,7 @@ mod tests {
 
     #[test]
     fn groups_dotted_fields_under_one_indexed_entry() {
-        let fixture = TestDir::new("grouping");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "group.conf",
             "dynamic.1.name=load\ndynamic.1.source=/proc/loadavg\ndynamic.1.regexp=(\\S+)\n",
@@ -1203,7 +1188,7 @@ mod tests {
 
     #[test]
     fn preserves_sparse_one_based_indices_and_nested_numeric_paths() {
-        let fixture = TestDir::new("sparse-nested");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "nested.conf",
             "web.status.2.title=Second\nweb.status.1.content.1.1=First detail\nweb.status.1.content.1.2=Second detail\n",
@@ -1233,7 +1218,7 @@ mod tests {
 
     #[test]
     fn remaps_first_appearance_per_root_and_web_content_page() {
-        let fixture = TestDir::new("remap");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "remap.conf",
             "dynamic.3.name=first\ndynamic.3.source=source1\ndynamic.1.name=second\nstatic.5.name=static_first\nstatic.2.name=static_second\nweb.status.1.content.3.title=content_first\nweb.status.1.content.1.title=content_second\nweb.addons.4.title=addon_first\nweb.addons.2.title=addon_second\n",
@@ -1299,7 +1284,7 @@ mod tests {
 
     #[test]
     fn first_appearance_counters_continue_across_files() {
-        let fixture = TestDir::new("cross-file-counters");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let first = fixture.write(
             "first.conf",
             "dynamic.1.name=first\ndynamic.2.name=second\n",
@@ -1335,7 +1320,7 @@ mod tests {
 
     #[test]
     fn includes_load_after_the_current_file_in_queue_order() {
-        let fixture = TestDir::new("include-order");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let grandchild = fixture.write("grandchild.conf", "dynamic.1.name=grandchild\n");
         let child = fixture.write(
             "child.conf",
@@ -1359,7 +1344,7 @@ mod tests {
 
     #[test]
     fn missing_include_is_localized_and_stops_loading() {
-        let fixture = TestDir::new("missing-include");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "main.conf",
             "dynamic.1.name=before\ninclude=does-not-exist.conf\ndynamic.1.source=after\n",
@@ -1385,7 +1370,7 @@ mod tests {
 
     #[test]
     fn include_target_that_is_not_a_regular_file_is_reported() {
-        let fixture = TestDir::new("directory-include");
+        let fixture = TempDir::new().expect("create test fixture directory");
         fs::create_dir(fixture.path().join("folder")).expect("create included directory");
         let folder = fixture.path().join("folder");
         let path = fixture.write("main.conf", &format!("include={}\n", folder.display()));
@@ -1410,7 +1395,7 @@ mod tests {
 
     #[test]
     fn include_cycle_is_reported_at_the_offending_include_line() {
-        let fixture = TestDir::new("include-cycle");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let a = fixture.path().join("a.conf");
         let b = fixture.path().join("b.conf");
         fixture.write(
@@ -1450,7 +1435,7 @@ mod tests {
 
     #[test]
     fn missing_primary_file_preserves_legacy_open_error_wording() {
-        let fixture = TestDir::new("missing-primary");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let missing = fixture.path().join("missing.conf");
         let outcome = load_one(&missing);
         assert_eq!(outcome.events.len(), 1);
@@ -1471,7 +1456,7 @@ mod tests {
 
     #[test]
     fn malformed_lines_and_keys_are_localized() {
-        let fixture = TestDir::new("malformed");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let cases = [
             (
                 "line.conf",
@@ -1538,7 +1523,7 @@ mod tests {
 
     #[test]
     fn shape_conflicts_report_the_second_line() {
-        let fixture = TestDir::new("shape-conflicts");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let scalar_then_map =
             fixture.write("scalar-map.conf", "daemon.port=1\ndaemon.port.value=2\n");
         let outcome = load_one(&scalar_then_map);
@@ -1615,7 +1600,7 @@ mod tests {
 
     #[test]
     fn falsy_scalars_can_be_replaced_by_expected_containers() {
-        let fixture = TestDir::new("falsy-container");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "falsy.conf",
             "daemon.delay=0\ndaemon.delay.value=1\ndaemon.port=\ndaemon.port.number=8888\n",
@@ -1632,7 +1617,7 @@ mod tests {
 
     #[test]
     fn falsy_array_slots_are_replaced_and_matching_containers_keep_origin() {
-        let fixture = TestDir::new("falsy-array-container");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "falsy-array.conf",
             "dynamic.1=0\ndynamic.1.name=load\ndynamic.1.source=direct\n",
@@ -1655,7 +1640,7 @@ mod tests {
 
     #[test]
     fn final_assignments_replace_existing_containers() {
-        let fixture = TestDir::new("replace-container");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "replace.conf",
             "web.status.1.content.1.title=A\nweb.status.1.content=hello\nweb.status.1=scalar\n",
@@ -1672,7 +1657,7 @@ mod tests {
 
     #[test]
     fn keeps_gaps_for_unmapped_web_page_indices() {
-        let fixture = TestDir::new("sparse-page");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write("sparse.conf", "web.status.3.title=Third\n");
         let outcome = load_one(&path);
         assert!(outcome.is_ok(), "unexpected events: {:?}", outcome.events);
@@ -1691,7 +1676,7 @@ mod tests {
 
     #[test]
     fn remaps_web_statistics_content_independently_from_status_pages() {
-        let fixture = TestDir::new("statistics-content");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let first = fixture.write(
             "first.conf",
             "web.statistics.2.content.5.title=First\ndynamic.1.name=load\n",
@@ -1733,7 +1718,7 @@ mod tests {
 
     #[test]
     fn numeric_looking_values_stay_text_scalars() {
-        let fixture = TestDir::new("text-numbers");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "numbers.conf",
             "dynamic.1.interval=10\ndynamic.1.default=0\n",
@@ -1753,7 +1738,7 @@ mod tests {
     fn shipped_configuration_templates_load_without_structural_errors() {
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let source_root = manifest_dir.join("../../src/etc/rpimonitor");
-        let fixture = TestDir::new("shipped");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let local_root = fixture.path().to_path_buf();
 
         let mut sources = Vec::new();
@@ -1790,7 +1775,7 @@ mod tests {
 
     #[test]
     fn whitespace_only_lines_are_treated_as_blank() {
-        let fixture = TestDir::new("whitespace-lines");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write("whitespace.conf", "   \n\t\ndynamic.1.name=load\n");
         let outcome = load_one(&path);
         assert!(outcome.is_ok(), "unexpected events: {:?}", outcome.events);
@@ -1802,7 +1787,7 @@ mod tests {
 
     #[test]
     fn empty_files_produce_an_empty_tree() {
-        let fixture = TestDir::new("empty");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write("empty.conf", "");
         let outcome = load_one(&path);
         assert!(outcome.is_ok());
@@ -2941,7 +2926,7 @@ mod tests {
 
     #[test]
     fn loaded_configuration_is_resolved_by_loader() {
-        let fixture = TestDir::new("resolve-loaded");
+        let fixture = TempDir::new().expect("create test fixture directory");
         let path = fixture.write(
             "config.conf",
             "daemon.port=0\ndaemon.delay=abc\ndynamic.1.interval=0\n",
