@@ -1,8 +1,9 @@
 use std::ffi::OsString;
 
-use rpimonitor_e2e::{run, write_config, TempDir};
+use rpimonitor_e2e::{parse_configuration_dump, run, write_config, TempDir};
+use serde_json::Value;
 
-fn show_configuration(config_contents: &str) -> String {
+fn show_configuration(config_contents: &str) -> Value {
     let directory = TempDir::new().expect("create temporary test directory");
     let config = write_config(directory.path(), "daemon.conf", config_contents);
     let output = run(
@@ -20,27 +21,28 @@ fn show_configuration(config_contents: &str) -> String {
         output.status.code(),
         String::from_utf8_lossy(&output.stderr),
     );
-    String::from_utf8(output.stdout).expect("configuration dump should be UTF-8")
+    parse_configuration_dump(&output.stdout)
 }
 
 #[test]
 fn readonly_show_mode_exposes_documented_daemon_defaults() {
     let output = show_configuration("");
-    for expected in [
-        "'user' => 'pi'",
-        "'group' => 'pi'",
-        "'noserver' => 0",
-        "'port' => 8888",
-        "'addr' => '0.0.0.0'",
-        "'delay' => 10",
-        "'defaultinterval' => 1",
-        "'readonly' => 1",
-        "'timeout' => 5",
-        "'sharedmemkey' => 20130906",
+    for (key, expected) in [
+        ("user", "pi"),
+        ("group", "pi"),
+        ("noserver", "0"),
+        ("port", "8888"),
+        ("addr", "0.0.0.0"),
+        ("delay", "10"),
+        ("defaultinterval", "1"),
+        ("readonly", "1"),
+        ("timeout", "5"),
+        ("sharedmemkey", "20130906"),
     ] {
-        assert!(
-            output.contains(expected),
-            "missing default {expected:?} in {output}"
+        assert_eq!(
+            output["daemon"][key].as_str(),
+            Some(expected),
+            "missing default {key:?} in {output}"
         );
     }
 }
@@ -50,15 +52,16 @@ fn explicit_daemon_settings_override_defaults() {
     let output = show_configuration(
         "daemon.port=9999\ndaemon.addr=127.0.0.1\ndaemon.delay=3\ndaemon.timeout=15\n",
     );
-    for expected in [
-        "'port' => '9999'",
-        "'addr' => '127.0.0.1'",
-        "'delay' => '3'",
-        "'timeout' => '15'",
+    for (key, expected) in [
+        ("port", "9999"),
+        ("addr", "127.0.0.1"),
+        ("delay", "3"),
+        ("timeout", "15"),
     ] {
-        assert!(
-            output.contains(expected),
-            "missing override {expected:?} in {output}"
+        assert_eq!(
+            output["daemon"][key].as_str(),
+            Some(expected),
+            "missing override {key:?} in {output}"
         );
     }
 }
