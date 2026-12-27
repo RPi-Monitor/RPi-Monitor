@@ -87,22 +87,14 @@ fn normalize_volatile_fields(mut dump: Value) -> Value {
     dump
 }
 
-fn perl_reference_available(perl: &Path) -> bool {
+fn assert_perl_reference_available(perl: &Path) {
     let directory = TempDir::new().expect("create temporary test directory");
     let output = run_direct(perl, &[OsString::from("-Version")], directory.path());
-    if output.status.success() {
-        return true;
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if stderr.contains("IPC/ShareLite.pm") {
-        eprintln!(
-            "skipping configuration equivalence: Perl reference dependency IPC::ShareLite is missing"
-        );
-        return false;
-    }
-    panic!(
-        "Perl reference failed to start: status={:?}; stderr={stderr}",
-        output.status.code()
+    assert!(
+        output.status.success(),
+        "Perl reference failed to start: status={:?}; stderr={}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
     );
 }
 
@@ -126,9 +118,7 @@ fn perl_and_rust_load_the_same_configuration_tree() {
         rust.display()
     );
     let perl = perl_binary();
-    if !perl_reference_available(&perl) {
-        return;
-    }
+    assert_perl_reference_available(&perl);
 
     for (name, content) in FIXTURES {
         let directory = TempDir::new().expect("create temporary test directory");
@@ -146,9 +136,7 @@ fn perl_and_rust_load_the_same_included_configuration_tree() {
         rust.display()
     );
     let perl = perl_binary();
-    if !perl_reference_available(&perl) {
-        return;
-    }
+    assert_perl_reference_available(&perl);
 
     let directory = TempDir::new().expect("create temporary test directory");
     write_config(
