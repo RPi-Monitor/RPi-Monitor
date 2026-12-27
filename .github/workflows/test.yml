@@ -43,6 +43,9 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Build rpimonitord
+        run: cargo build -p rpimonitord
+
       - name: Run end-to-end tests
         env:
           PERL_COVERAGE: 1

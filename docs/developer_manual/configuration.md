@@ -88,7 +88,9 @@ nodes are expanded at each occurrence.
 The renderer is pure and has no I/O: it returns the JSON text and a
 `DumperError` on serialization failure, and never writes to stdout, logs or
 files. It does not apply defaults or interpret configuration values; it renders
-whatever tree it is given.
+whatever tree it is given. The e2e harness converts the Perl reference's
+`Data::Dumper` output into the same canonical JSON structure and compares the
+loaded trees.
 
 The `rpimonitord` binary wires the show workflow through the `show` module:
 `cli` parses the legacy command-line options and applies command-line daemon
