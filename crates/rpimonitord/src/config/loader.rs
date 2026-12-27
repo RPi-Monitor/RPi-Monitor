@@ -958,8 +958,8 @@ fn resolve_dynamic_interval(
     if display == ScalarDisplay::Number || canonical_integer(&text).is_none() {
         return;
     }
-    // Legacy numeric comparison marks canonical integers as numeric for the
-    // dumper while preserving non-canonical text such as "04" as quoted.
+    // Legacy numeric comparison marks canonical integers as numeric while
+    // preserving non-canonical text such as "04" as text.
     let origin = tree.origin(id).cloned();
     let replacement = tree.alloc_scalar(text, ScalarDisplay::Number, origin);
     insert_map_value(tree, entry, "interval", replacement);

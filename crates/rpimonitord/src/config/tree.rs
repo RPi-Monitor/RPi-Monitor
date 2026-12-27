@@ -27,12 +27,12 @@ impl fmt::Display for Loc {
     }
 }
 
-/// How a scalar should be rendered by the legacy `Data::Dumper` output.
+/// Legacy-compatible classification of a scalar for numeric handling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScalarDisplay {
-    /// A string scalar, rendered quoted.
+    /// A string scalar.
     Text,
-    /// A numeric scalar, rendered without quotes.
+    /// A numeric scalar.
     Number,
 }
 
