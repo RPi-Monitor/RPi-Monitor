@@ -4,6 +4,11 @@ The configuration block lives in `crates/rpimonitord/src/config/` and is split
 into three modules: `loader`, `tree` and `dumper`. The module is compiled into
 `rpimonitord`.
 
+This chapter documents the current implementation. The target architecture
+moves module-specific defaults and strict checks into feature-owned
+configuration contributions; see
+[Feature-owned configuration contributions](target-architecture.md#feature-owned-configuration-contributions).
+
 ## How does it work
 
 Loading, resolution and rendering form a three-stage process centred on a
