@@ -20,7 +20,7 @@ These rules directly guide development:
 | P4  | **Communication over the bus, never direct calls** | A typed request + `oneshot` reply travels on the bus directly between modules (e.g. `web` → `status`), **without going through the Core**. The Core does not route business requests.                                                                                                                                                                                                                                                                                                                            |
 | P5  | **One Tokio runtime for Core and modules**         | The Core owns a single Tokio `multi_thread` runtime; scheduling, collection, module tasks, HTTP/SNMP servers and the bus are async tasks on it. Modules receive the runtime `Handle` and typed `ModuleContext` from the Host API, create no runtime of their own, and expose async trait methods returning boxed futures. Blocking disk/RRD I/O and heavy serialization run on the blocking pool (`spawn_blocking`), never on runtime workers. Shutdown cancels and joins module tasks before the process exits. |
 | P6  | **Process boundaries only when justified**         | `web` and `snmp` are in-process and talk to other modules through the bus/Host API. Only the `pass_persist` shim `rpimonitord-snmp` is external (launched by `snmpd`): it is a client of the NDJSON Unix socket served by `snmp`.                                                                                                                                                                                                                                                                                |
-| P7  | **Single configuration source**                    | Existing `*.conf` files, no migration. Each module owns its namespace (`web.*`, etc.); per-metric keys (`rrd`, `min`, `max`) are passed as opaque attributes.                                                                                                                                                                                                                                                                                                                                                    |
+| P7  | **Single configuration source**                    | Existing `*.conf` files, no migration. Each module owns its namespace (`web.*`, etc.) and contributes its defaults, derived fields and strict checks for its owned keys (`snmpagent.*`, `web.*`, per-metric `rrd`, `min`, `max`); only always-compiled core settings live in the Core. A feature that is not compiled contributes nothing and leaves configured keys opaque.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | P8  | **Bounded per-module snapshot FIFOs**               | Each consumer module has a bounded FIFO for final `CycleSnapshot` messages published by `postprocess`. The publisher never waits: if a FIFO is full, it drops the new snapshot for that module and leaves already queued snapshots to drain in order. The Core → `postprocess` raw snapshot path uses the same bounded drop-new FIFO semantics: a full input FIFO rejects the new raw snapshot, publishes no final snapshot for that tick, and logs the drop. Dropped snapshots are not reconstructed. Every drop is logged with repeated identical messages summarized as `last log repeated x time`. A global capacity has a default and can be overridden per module. Typed request/reply traffic and alert events use separate bus paths. All modules subscribe before the first collection cycle and receive the first snapshot. |
 | P9  | **Observable compatibility**                       | The contract is the `tests/rust-e2e` black-box suite (run against either implementation through a SUT selector) plus a golden corpus captured from the Perl version. Legacy postprocess syntax and the documented expressions used by shipped configurations remain compatible; new syntax is additive only. Unsupported expressions fail loudly at load time with file and line.                                                                                                                                                                                                                                                                                                                                                |
 | P10 | **Compiled-in modules, failure containment**       | No dynamic loading and no extension ABI. A compiled-in module whose startup fails is logged and disabled. The mandatory `postprocess` module is always compiled and active; its configuration/DAG validation failures stop startup instead of disabling it. The release profile sets `panic = "abort"`: a panic or crash aborts the process. A service manager may restart it, but systemd is not required for normal daemon operation.                                                                                                                                                                                                                                                                     |
@@ -206,21 +206,129 @@ signal → stop collection → close listeners, cancel and join module tasks (ti
   configuration and prints diagnostics.
 - `-s` / `--show` prints the full effective configuration as canonical JSON,
   including values supplied by defaults.
-- During normal startup, the loader applies the documented defaults and
-  derived fields in place to the configuration `Tree`. Once resolved, a
-  defaulted value and an explicitly configured value are indistinguishable in
-  the tree; no resolution report or correction log is produced. An invalid
-  source entry is disabled with a diagnostic while other sources can continue.
+- During normal startup, the configuration pipeline applies the documented
+  defaults and derived fields contributed by enabled features in place to the
+  configuration `Tree`. Once resolved, a defaulted value and an explicitly
+  configured value are indistinguishable in the tree; no resolution report or
+  correction log is produced. An invalid source entry is disabled with a
+  diagnostic while other sources can continue.
 - The loader reports lexical and structural configuration errors it can detect
-  while reading files, with their source location. Constraints that depend on
-  how a consumer uses a value, such as an out-of-range port, are validated and
-  reported by that consumer.
+  while reading files, with their source location. Semantic constraints, such
+  as an out-of-range port, are checked by the strict checker using the
+  registered feature contributions (see
+  [Feature-owned configuration contributions](#feature-owned-configuration-contributions));
+  runtime-only failures, such as a module failing to bind its listener or
+  create its socket, follow module failure containment.
 - An invalid or unsupported `postprocess` expression, a missing referenced key,
   or a dependency cycle is a configuration error: report the source file and
   line and fail startup. Legacy postprocess syntax and the documented
   expressions used by shipped configurations remain supported; the new
   `raw.`/`postprocessed.`/`@n-1` syntax is additive. Structural file read or
   parse errors also fail startup.
+
+### Feature-owned configuration contributions
+
+**Status:** target design; this mechanism is not implemented yet. The current
+implementation still centralises the `daemon`, `snmpagent` and `web` defaults
+and derivations in `loader::resolve` and has no `config::check` module (see
+[Configuration](configuration.md)).
+
+Cargo features are the compile-time boundary for modules and for their
+configuration support. Every feature is enabled in the default build; a custom
+build may disable one. A disabled feature's code is not compiled and its
+configuration contribution is not registered: the daemon adds no defaults or
+derived fields for that feature and runs no checker for its keys. Keys for a
+disabled feature that are present in a configuration file remain opaque in the
+configuration `Tree`: they are preserved, may appear in `-s` output, and are
+neither removed, repaired nor validated. Unknown keys and namespaces remain
+opaque to every checker. The mandatory `postprocess` module has no feature, so
+its contribution is always registered.
+
+Ownership of configuration rules follows the module boundary:
+
+| Owner | Owned defaults, derived fields and validation |
+| --- | --- |
+| Core (always compiled) | `daemon.*` defaults, derived identity, dynamic interval default and `maxinterval`; `static.N`/`dynamic.N` entry shape, `name` syntax and global uniqueness, `regexp`, `interval`, legacy tolerance for absent/empty `source`/`regexp`/`default`, and root `version`. |
+| `status` | `web.*`: `web.page` defaults, derived `web.menu` and content containers, and validation of `web.*` rules. |
+| `snmp` | `snmpagent.*` defaults and validation. |
+| `rrd` | Derived root `rrd` index and validation of per-entry `rrd`, `min` and `max` attributes. |
+| `alerts` | `alert.*` defaults and validation when the alerts module lands. |
+| `postprocess` (no feature) | `postprocess` expression syntax, missing KPI references and dependency cycle validation. |
+
+Each feature contributes one `ConfigContribution` implementation. The generic
+configuration layer defines the trait, the shared `Tree` and `ResolveContext`
+types, the diagnostic types and the checker runner:
+
+```rust
+pub trait ConfigContribution {
+    fn apply_defaults(&self, tree: &mut Tree, context: &ResolveContext);
+    fn validate(&self, tree: &Tree) -> Result<(), Diagnostic>;
+}
+```
+
+- `apply_defaults` is pure (no I/O) and mutates only the fields owned by the
+  contribution and the derived fields it owns. It may read other sections of
+  the `Tree`: the `rrd` contribution builds the root `rrd` index from the
+  `static`/`dynamic` KPI entries. A contribution must not rely on another
+  optional feature's defaults having run.
+- `validate` is read-only and returns the first diagnostic for its owned rules.
+  It performs no printing, logging, mutation, file creation or process exit.
+  Structural and loader errors are converted to the same `Diagnostic` type and
+  stop the flow before feature checkers run.
+- The `config` module owns a `ConfigRegistry` holding a static slice of
+  contributions. The composition root in `src/modules/mod.rs` builds the list
+  explicitly: the always-on core contribution first, then each enabled
+  feature's contribution under `#[cfg(feature = "...")]`. `main` passes the
+  registry to resolution, `-s`, `--check-config` and startup. No
+  `inventory`/`linkme` or runtime registration is used, and `config` never
+  depends on module code.
+- Contributions run in the fixed registry order: core first, then enabled
+  features in the order listed by the module registry. Resolution applies
+  defaults in that order; validation checks in that order and stops at the
+  first error. The order is deterministic and independent of key insertion
+  order in configuration files.
+- Compile-time features and runtime legacy switches are independent. `-n`/
+  `--noserver` or `-r`/`--readonly` select which compiled modules start; the
+  `web` and `rrd` contributions remain registered whenever their features are
+  compiled.
+
+The configuration flow is:
+
+1. `loader::load_files` reads files and includes, producing a `Tree` or a
+   localized structural error. The exact legacy text for a primary
+   configuration open failure is preserved.
+2. Command-line overrides are applied with `CommandLine` provenance.
+   Precedence is CLI > configuration files/includes > documented defaults; only
+   the effective configuration is validated, so a CLI option can mask an
+   invalid value in a file.
+3. Resolution applies defaults and derived fields from the registry
+   contributions in registry order.
+4. The strict checker runs the core contribution and the enabled feature
+   contributions in registry order, stopping on the first error.
+5. `--check-config`, `-s` and normal startup share this pipeline. They reject
+   invalid configuration without repair or runtime side effects; callers map a
+   failing verdict to exit code `1`.
+
+Every checker returns a structured `Diagnostic` with severity, a stable
+code/category, a message and a location. The location is
+`DiagnosticLocation::File(Loc)` for a file value or
+`DiagnosticLocation::CommandLine` for a CLI override; the separate text
+formatter renders `path:line: error: message` or
+`command line: error: message`. A validated setting without a file origin is
+reported as a command-line value; defaults are valid by construction.
+
+The feature boundary is tested in both directions:
+
+- the default build keeps all features enabled and preserves the strict
+  compatibility rules above;
+- `--no-default-features` and per-feature builds verify that a disabled feature
+  adds no defaults, derived fields or checker, while preserving its configured
+  keys as opaque data;
+- enabled-feature tests cover each contribution's defaults and diagnostics,
+  and registry-order tests verify deterministic stop-on-first-error behaviour.
+
+Feature-specific `#[cfg]` conditions stay at module registration and in module
+code, never inside the generic loader, resolver or checker algorithms.
 
 ### Lifecycle
 
@@ -373,7 +481,7 @@ rpimonitord/                       workspace root, daemon package
 │   ├── main.rs                    daemon entry: CLI, wiring, signals, PID file
 │   ├── core/
 │   │   ├── mod.rs
-│   │   ├── config.rs              config parser and namespaces
+│   │   ├── config.rs              config parser, contribution registry and strict checker
 │   │   ├── scheduler.rs           delay, maxinterval, cycle counter
 │   │   ├── collection.rs          parallel collection, dependencies
 │   │   ├── expressions.rs         regex extraction, expression/DAG parsing, expansion
@@ -387,7 +495,7 @@ rpimonitord/                       workspace root, daemon package
 │   │   ├── snapshot.rs            CycleSnapshot, MetricValue (Raw + PostProcessed)
 │   │   └── messages.rs            DataCollected, alert events, requests/replies
 │   └── modules/
-│       ├── mod.rs                 cfg-gated registry of module constructors
+│       ├── mod.rs                 cfg-gated registry of module constructors and configuration contributions
 │       ├── postprocess/           mandatory DAG evaluation, n-1, final snapshot publisher
 │       ├── status/                JSON documents
 │       ├── alerts/                state machine
@@ -421,10 +529,10 @@ runtime. Nothing is loaded at runtime.
 ## 8. Phasing
 
 1. Skeleton and logging: workspace, CLI, `-h`, `-V`, built-in file logging and rotation, and the SUT selector in the e2e harness.
-2. Configuration: ordered parser, includes, defaults, `-s`, and side-effect-free `--check-config` with located validation errors.
+2. Configuration: ordered parser, includes, defaults, `-s`, and side-effect-free `--check-config` with located validation errors. Defaults and strict checks are structured as `ConfigContribution` contributions behind a registry, with the core contribution always compiled and module-specific contributions added with their owning features.
 3. Core collection and post-processing semantics: parallel sources, dependencies, regex extraction into Raw values, timeouts, expression/DAG validation, legacy-compatible plus additive syntax, carry-forward, and `n-1`.
 4. Scheduler and state: LCM scheduling, raw metric state, complete immutable snapshots, and bounded module FIFOs.
-5. Module framework: `Module` trait and `api` module, Cargo features, task startup/cancellation, legacy module selection, failure containment, light build without `snmp`, and the mandatory `postprocess` module publishing the final snapshot.
+5. Module framework: `Module` trait and `api` module, Cargo features (all enabled by default), task startup/cancellation, legacy module selection, failure containment, light build without `snmp`, and the mandatory `postprocess` module publishing the final snapshot. Features gate module code, optional dependencies and configuration contributions; a disabled feature contributes no defaults and no checker and leaves configured keys opaque.
 6. `status`/JSON and `rrd` modules, including `COUNTER` support in the external `rrrdb` build dependency.
 7. `alerts` module and alert state publication.
 8. `web` module, including path protection, HTTP routes, and `503` degradation.

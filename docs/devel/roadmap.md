@@ -32,10 +32,13 @@ non-zero exit status with file/line diagnostics for invalid configuration.
 Normal startup applies documented defaults with a log, disables invalid source
 entries with a diagnostic, and fails for an invalid or unsupported
 `postprocess` expression, a missing referenced key, or a dependency cycle.
+Structure defaults and strict checks as `ConfigContribution` contributions
+behind an explicit registry: the core contribution is always compiled, and
+module-specific contributions are added with their owning modules.
 
 **Expected result:** valid legacy configurations load compatibly; `-s` prints
-the resolved configuration, and `--check-config` validates it without runtime
-side effects.
+the resolved configuration, `--check-config` validates it without runtime side
+effects, and defaults and validation rules come from registered contributions.
 
 ### 3. Metrics collection and post-processing
 
@@ -62,9 +65,9 @@ repeated identical messages.
 
 ### 5. Module framework
 
-Define `Module`, `ModuleContext` and the Host API, then set up Cargo features, startup, selection by legacy options, failure isolation and task shutdown.
+Define `Module`, `ModuleContext` and the Host API, then set up Cargo features (all enabled by default), startup, selection by legacy options, failure isolation and task shutdown. Cargo features gate module code, optional dependencies and each module's configuration contribution; a disabled feature adds no defaults or derived fields and no checker, and keeps its configured keys opaque in the configuration `Tree`.
 
-**Expected result:** compiled modules can be enabled, disabled and stopped cleanly without stopping the daemon.
+**Expected result:** compiled modules can be enabled, disabled and stopped cleanly without stopping the daemon; disabled features leave no defaults or validation rules behind.
 
 ### 6. `status` and `rrd` modules
 
@@ -110,4 +113,5 @@ integration dependency; the rest of the daemon must work without it.
 ## Validation
 
 - At each phase: run the subset of `tests/rust-e2e` covering the added behaviour, via the SUT selector.
+- Build and test the default feature set and `--no-default-features`/per-feature matrices to verify that disabled features contribute no defaults or checkers and preserve configured keys as opaque data.
 - Before replacing Perl: run the full suite and compare the results with the reference corpus captured from Perl.
