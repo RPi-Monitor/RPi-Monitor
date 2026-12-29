@@ -1,22 +1,22 @@
 # Configuration
 
 The configuration block lives in `crates/rpimonitord/src/config/` and is split
-into three modules: `loader`, `tree` and `dumper`. The module is compiled into
-`rpimonitord`.
+into `loader`, `tree`, `dumper`, `contribution`, `check` and `diagnostic`. The
+module is compiled into `rpimonitord`. Module-owned defaults and validation
+rules live under `crates/rpimonitord/src/modules/`.
 
-This chapter documents the current implementation. The target architecture
-moves module-specific defaults and strict checks into feature-owned
-configuration contributions; see
+This chapter documents the current implementation. Cargo features and
+disabled-feature gating remain part of the target architecture; see
 [Feature-owned configuration contributions](target-architecture.md#feature-owned-configuration-contributions).
 
 ## How does it work
 
-Loading, resolution and rendering form a three-stage process centred on a
-single data structure, the configuration `Tree`.
+Loading, resolution, strict validation and rendering form a process centred on
+a single data structure, the configuration `Tree`.
 
 <figure>
-<img src="images/configuration-flow.drawio.png" alt="Configuration flow from legacy .conf files through the Loader and Tree modules to the Dumper and rendered JSON">
-<figcaption>Configuration flow from legacy <code>.conf</code> files through loading and resolution to the rendered JSON</figcaption>
+<img src="images/configuration-flow.drawio.png" alt="Configuration flow from legacy .conf files through the Loader, Tree, configuration contributions and checker to the Dumper and rendered JSON">
+<figcaption>Configuration flow from legacy <code>.conf</code> files through loading, registry-driven resolution and strict validation to the rendered JSON</figcaption>
 </figure>
 
 `loader::load_files` reads the legacy `.conf` files, including files referenced
@@ -27,26 +27,43 @@ at the first error; `LoadOutcome` carries the `Tree` and the first localized
 `LoadEvent`.
 
 The `tree` module provides the format-independent ordered `Tree` shared by all
-three stages: ordered maps, sparse arrays, text or numeric scalars, `undef`,
+stages: ordered maps, sparse arrays, text or numeric scalars, `undef`,
 shared nodes and per-node source locations. It carries no file-format or
 resolution policy.
 
-`loader::resolve` takes the `Tree` and a `ResolveContext` (the version string
-and host accounts), mutates it in place and returns the resolved `Tree`.
-Resolution applies the documented defaults to `daemon`, `snmpagent` and
-`web.page`, replaces only absent or legacy-falsy values (`undef`, `""` and
-`"0"`), and derives the version, daemon account identifiers, web menu labels,
-intervals, `maxinterval` and `rrd`. It is pure and performs no I/O. The
-resolved configuration is the `Tree` itself: there is no wrapper type and no
-resolution report. Validation remains the responsibility of the layer that
-owns the setting.
+`loader::resolve(tree, context, registry)` takes the `Tree`, a
+`ResolveContext` (the version string and host accounts) and a
+`ConfigRegistry`. It applies defaults and derived fields from each registered
+`ConfigContribution` in registry order, mutates the tree in place and returns
+the resolved `Tree`. The core contribution owns `daemon.*` defaults, account
+identifiers, dynamic intervals, `maxinterval` and `version`; `status` owns
+`web.*` defaults, derived `web.menu` and content containers; `snmp` owns
+`snmpagent.*` defaults; `rrd` owns the root `rrd` index. Defaults replace only
+absent or legacy-falsy values (`undef`, `""` and `"0"`). Resolution is pure and
+performs no I/O. The resolved configuration is the `Tree` itself: there is no
+wrapper type and no resolution report.
+
+`check(&Tree, &ConfigRegistry)` runs the read-only strict checkers of the
+registered contributions in the same fixed order and stops at the first error,
+returning `Verdict::Valid` or `Verdict::Invalid(Diagnostic)`. The checker
+performs no printing, logging, mutation, file creation or process exit.
+Contributions validate their owned keys: core validates documented `daemon.*`
+settings and `static.N`/`dynamic.N` entries (`name` syntax and global
+uniqueness, `regexp` compilation, dynamic `interval`, and presence/shape
+tolerance for legacy `source`, `regexp` and `default`); `snmp` validates
+`snmpagent.*`; `rrd` validates per-entry `rrd`, `min` and `max`. Unknown keys,
+`data.*` references and post-process expressions remain opaque to this
+checker. `LoadEvent` converts to `Diagnostic`, and `diagnostic::render` is the
+separate text formatter (`path:line: error: message` or
+`command line: error: message`), while a primary open failure keeps its legacy
+message. The checker is not yet called by the CLI entry points.
 
 `dumper::render(&Tree)` serializes any `Tree` as pretty-printed JSON. It
 preserves map and array order, renders scalars as JSON strings, renders `undef`
 and sparse array holes as `null`, and expands shared nodes at each occurrence.
 The renderer is pure, performs no I/O and does not apply defaults or interpret
-values. The `show` module chains loading, command-line overrides, resolution
-and rendering for `-s`/`--show`.
+values. The `show` module currently chains loading, command-line overrides,
+resolution through the registry and rendering for `-s`/`--show`.
 
 ### Types and relationships
 
@@ -56,19 +73,24 @@ and rendering for `-s`/`--show`.
 </figure>
 
 - The `Loader` module creates a `LoadOutcome` and, through `loader::resolve`,
-  returns the resolved `Tree`. It owns the legacy value semantics and the
-  RPi-Monitor resolution rules.
+  applies defaults from the registry and returns the same `Tree` type. It owns
+  file parsing, include resolution and the legacy value semantics.
 - A `LoadOutcome` owns a `Tree` and contains `LoadEvent` values, each with a
   kind, optional source location and message.
-- The `dumper` module owns the JSON dump format. `render(&Tree) -> Result<String, DumperError>`
-  is a pure function that returns the serialized tree and performs no output.
-- `Tree` is the only configuration type, shared by loading, resolution and
-  rendering.
+- `ConfigContribution` defines `apply_defaults` and read-only `validate`
+  methods; `ConfigRegistry` holds the explicit static list built in
+  `modules/mod.rs` (core, status, snmp, rrd in that order).
+- `check` owns ordered read-only validation and `Verdict`; `Diagnostic` carries
+  severity, a stable code, a message and either `File(Loc)` or
+  `CommandLine` provenance, and `diagnostic::render` formats it as text.
+- The `dumper` module owns the JSON dump format.
+  `render(&Tree) -> Result<String, DumperError>` is a pure function that
+  returns the serialized tree and performs no output.
+- `Tree` is the only configuration type, shared by loading, resolution,
+  validation and rendering.
 - `main.rs` keeps the entry point; `cli.rs` parses options and applies
-  command-line daemon overrides, while `show.rs` chains loading, resolution and
-  rendering for `-s`/`--show`: it runs `loader::load_files`, applies the CLI
-  overrides through `cli`, runs `loader::resolve` and passes the resulting tree
-  to `dumper::render`.
+  command-line daemon overrides, while `show.rs` chains loading, CLI overrides,
+  registry resolution and rendering for `-s`/`--show`.
 
 ### Example: monitoring RAM usage
 
@@ -132,8 +154,8 @@ no `dynamic.1.interval`.
 
 #### Step 2: resolving (`loader::resolve`)
 
-The same `Tree` is mutated in place and returned. Defaults and derived fields
-are now present:
+The same `Tree` is mutated in place by the registry's contributions and
+returned. Defaults and derived fields are now present:
 
 ```text
 resolved Tree
@@ -193,6 +215,18 @@ not retain whether a value came from the files or from a default: `daemon.port`
 is simply `"8888"`. Configured values that are present and truthy are kept; for
 instance an explicit `daemon.port=9999` would remain `"9999"`, while a
 legacy-falsy `daemon.port=0` would be replaced by `"8888"`.
+
+#### Step 3: strict validation (`check` and `diagnostic::render`)
+
+After resolution, `check(&tree, &registry)` runs each registered contribution
+in registry order and returns a `Verdict`. On the first invalid value it stops
+and returns a `Diagnostic` whose location is the original file `Loc` when the
+value came from a configuration file, or `DiagnosticLocation::CommandLine` when
+the value has no file origin (for example a CLI override). For example, an
+invalid `daemon.port` loaded from `daemon.conf` at line 4 formats as
+`daemon.conf:4: error: daemon.port must be between 1 and 65535`. Loader
+failures are converted through `From<LoadEvent>` so structural errors use the
+same diagnostic type and formatter.
 
 Later, when the configuration is used, the static source is collected once to
 produce `data.memory_total` (for example `16000` MB), and the dynamic source is

@@ -4,6 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use super::contribution::ConfigRegistry;
 use super::tree::{
     ChildSlot, ContainerKind, Loc, NodeId, NodeView, ScalarDisplay, Tree, TreeError,
 };
@@ -581,46 +582,6 @@ enum Truthiness {
     Truthy,
 }
 
-const DAEMON_DEFAULTS: [(&str, &str, ScalarDisplay); 14] = [
-    ("user", "pi", ScalarDisplay::Text),
-    ("group", "pi", ScalarDisplay::Text),
-    ("addr", "0.0.0.0", ScalarDisplay::Text),
-    ("port", "8888", ScalarDisplay::Number),
-    ("noserver", "0", ScalarDisplay::Number),
-    ("readonly", "0", ScalarDisplay::Number),
-    ("delay", "10", ScalarDisplay::Number),
-    ("defaultinterval", "1", ScalarDisplay::Number),
-    ("timeout", "5", ScalarDisplay::Number),
-    ("loglevel", "0", ScalarDisplay::Number),
-    ("sharedmemkey", "20130906", ScalarDisplay::Number),
-    ("webroot", "/usr/share/rpimonitor/web", ScalarDisplay::Text),
-    ("datastore", "/var/lib/rpimonitor", ScalarDisplay::Text),
-    ("logfile", "/dev/null", ScalarDisplay::Text),
-];
-
-const SNMP_DEFAULTS: [(&str, &str, ScalarDisplay); 10] = [
-    ("rootoid", ".1.3.6.1.4.1", ScalarDisplay::Text),
-    ("enterpriseoid", "54321", ScalarDisplay::Number),
-    ("rpimonitoroid", "42", ScalarDisplay::Number),
-    ("mibname", "RPIMONITOR-MIB", ScalarDisplay::Text),
-    ("lastupdate", "201802030000Z", ScalarDisplay::Text),
-    ("moduleidentity", "rpi-experiences", ScalarDisplay::Text),
-    ("organisation", "RPi-Monitor", ScalarDisplay::Text),
-    (
-        "contactionfo",
-        "http://rpi-experiences.blogspot.fr/",
-        ScalarDisplay::Text,
-    ),
-    ("description", "description", ScalarDisplay::Text),
-    ("revision", "201802030000Z", ScalarDisplay::Text),
-];
-
-const PAGE_DEFAULTS: [(&str, &str); 3] = [
-    ("icon", "img/logo.png"),
-    ("menutitle", "'RPi-Monitor  <sub>('+data.hostname+')</sub>'"),
-    ("pagetitle", "'RPi-Monitor ('+data.hostname+')'"),
-];
-
 /// Local OS account names mapped to numeric identifiers.
 ///
 /// The resolver never reads the system account database itself; callers supply
@@ -676,56 +637,30 @@ impl ResolveContext {
     }
 }
 
-/// Apply legacy defaults and derived fields to a loaded configuration tree.
+/// Apply defaults and derived fields contributed by `registry`.
 ///
-/// Defaults only replace absent or legacy-falsy scalar values (`""` and `"0"`).
-/// Other invalid values are preserved for the strict checker. Account lookups
-/// and the version string come from `context`, so this function performs no
-/// I/O and produces no output. The tree is mutated in place and returned.
-pub fn resolve(mut tree: Tree, context: &ResolveContext) -> Tree {
-    let root = tree.root();
-
-    set_map_scalar(
-        &mut tree,
-        root,
-        "version",
-        &context.version,
-        ScalarDisplay::Text,
-    );
-
-    if let Some(daemon) = ensure_child(&mut tree, root, "daemon", ContainerKind::Map) {
-        apply_defaults(&mut tree, daemon, &DAEMON_DEFAULTS);
-        resolve_identity(&mut tree, daemon, &context.accounts);
-    }
-
-    if let Some(snmp) = ensure_child(&mut tree, root, "snmpagent", ContainerKind::Map) {
-        apply_defaults(&mut tree, snmp, &SNMP_DEFAULTS);
-    }
-
-    if let Some(web) = ensure_child(&mut tree, root, "web", ContainerKind::Map) {
-        if let Some(page) = ensure_child(&mut tree, web, "page", ContainerKind::Map) {
-            for (key, value) in PAGE_DEFAULTS {
-                apply_scalar_default(&mut tree, page, key, value, ScalarDisplay::Text);
-            }
-        }
-        let status = ensure_child(&mut tree, web, "status", ContainerKind::Array);
-        let statistics = ensure_child(&mut tree, web, "statistics", ContainerKind::Array);
-        let addons = ensure_child(&mut tree, web, "addons", ContainerKind::Array);
-        build_menu(&mut tree, web, status, statistics, addons);
-    }
-
-    resolve_dynamics(&mut tree, root);
-    resolve_rrd_index(&mut tree, root);
-
+/// Contributions run in registry order. Defaults only replace absent or
+/// legacy-falsy scalar values (`""` and `"0"`); other invalid values are
+/// preserved for the strict checker. Account lookups and the version string
+/// come from `context`, so this function performs no I/O and produces no
+/// output. The tree is mutated in place and returned.
+pub fn resolve(mut tree: Tree, context: &ResolveContext, registry: &ConfigRegistry) -> Tree {
+    registry.apply_defaults(&mut tree, context);
     tree
 }
 
-fn set_map_scalar(tree: &mut Tree, map: NodeId, key: &str, text: &str, display: ScalarDisplay) {
+pub(crate) fn set_map_scalar(
+    tree: &mut Tree,
+    map: NodeId,
+    key: &str,
+    text: &str,
+    display: ScalarDisplay,
+) {
     let value = tree.alloc_scalar(text.to_string(), display, None);
     insert_map_value(tree, map, key, value);
 }
 
-fn insert_map_value(tree: &mut Tree, map: NodeId, key: &str, value: NodeId) {
+pub(crate) fn insert_map_value(tree: &mut Tree, map: NodeId, key: &str, value: NodeId) {
     // Invariant: callers pass the root or nodes checked by `ensure_child`, so
     // every mutation targets a map node that exists in the same tree.
     let result = tree.map_insert(map, key, value);
@@ -735,7 +670,7 @@ fn insert_map_value(tree: &mut Tree, map: NodeId, key: &str, value: NodeId) {
     );
 }
 
-fn set_array_value(tree: &mut Tree, array: NodeId, index: usize, value: NodeId) {
+pub(crate) fn set_array_value(tree: &mut Tree, array: NodeId, index: usize, value: NodeId) {
     // Invariant: callers pass arrays obtained from the same tree.
     let result = tree.array_set(array, index, value);
     debug_assert!(
@@ -744,13 +679,17 @@ fn set_array_value(tree: &mut Tree, array: NodeId, index: usize, value: NodeId) 
     );
 }
 
-fn apply_defaults(tree: &mut Tree, map: NodeId, defaults: &[(&str, &str, ScalarDisplay)]) {
+pub(crate) fn apply_map_defaults(
+    tree: &mut Tree,
+    map: NodeId,
+    defaults: &[(&str, &str, ScalarDisplay)],
+) {
     for &(key, value, display) in defaults {
         apply_scalar_default(tree, map, key, value, display);
     }
 }
 
-fn apply_scalar_default(
+pub(crate) fn apply_scalar_default(
     tree: &mut Tree,
     map: NodeId,
     key: &str,
@@ -765,7 +704,7 @@ fn apply_scalar_default(
     set_map_scalar(tree, map, key, value, display);
 }
 
-fn is_falsy_node(tree: &Tree, id: NodeId) -> bool {
+pub(crate) fn is_falsy_node(tree: &Tree, id: NodeId) -> bool {
     matches!(legacy_truthiness(tree, id), Some(Truthiness::Falsy))
 }
 
@@ -782,11 +721,16 @@ fn is_legacy_falsy_text(text: &str) -> bool {
     text.is_empty() || text == "0"
 }
 
-fn is_truthy_node(tree: &Tree, id: NodeId) -> bool {
+pub(crate) fn is_truthy_node(tree: &Tree, id: NodeId) -> bool {
     matches!(legacy_truthiness(tree, id), Some(Truthiness::Truthy))
 }
 
-fn ensure_child(tree: &mut Tree, parent: NodeId, key: &str, kind: ContainerKind) -> Option<NodeId> {
+pub(crate) fn ensure_child(
+    tree: &mut Tree,
+    parent: NodeId,
+    key: &str,
+    kind: ContainerKind,
+) -> Option<NodeId> {
     let slot = ChildSlot::map_key(parent, key);
     if let Some(existing) = tree.slot_get(&slot) {
         return (tree.shape(existing) == Some(kind.shape())).then_some(existing);
@@ -806,251 +750,6 @@ fn ensure_child(tree: &mut Tree, parent: NodeId, key: &str, kind: ContainerKind)
         "resolved configuration container {parent} must accept child '{key}'"
     );
     result.ok().map(|_| container)
-}
-
-fn build_menu(
-    tree: &mut Tree,
-    web: NodeId,
-    status: Option<NodeId>,
-    statistics: Option<NodeId>,
-    addons: Option<NodeId>,
-) {
-    let status_labels = menu_labels(tree, status, Some("Status"));
-    let statistics_labels = menu_labels(tree, statistics, Some("Statistics"));
-    let addon_labels = menu_labels(tree, addons, None);
-
-    for label in status_labels {
-        append_menu_label(tree, web, "status", &label);
-    }
-    for label in statistics_labels {
-        append_menu_label(tree, web, "statistics", &label);
-    }
-    for label in addon_labels {
-        append_menu_label(tree, web, "addons", &label);
-    }
-}
-
-fn menu_labels(tree: &Tree, array: Option<NodeId>, fallback: Option<&str>) -> Vec<String> {
-    let Some(array) = array else {
-        return Vec::new();
-    };
-    let len = tree.array_len(array).unwrap_or(0);
-    let mut labels = Vec::new();
-    for index in 0..len {
-        let title = tree
-            .array_get(array, index)
-            .filter(|entry| tree.is_map(*entry))
-            .and_then(|entry| truthy_scalar_text(tree, entry, "title"));
-        if let Some(title) = title {
-            labels.push(title);
-        } else if let Some(fallback) = fallback {
-            labels.push(fallback.to_string());
-        }
-    }
-    labels
-}
-
-fn truthy_scalar_text(tree: &Tree, map: NodeId, key: &str) -> Option<String> {
-    let id = tree.map_get(map, key)?;
-    if !matches!(legacy_truthiness(tree, id), Some(Truthiness::Truthy)) {
-        return None;
-    }
-    tree.scalar_text(id).map(str::to_string)
-}
-
-fn append_menu_label(tree: &mut Tree, web: NodeId, category: &str, label: &str) {
-    let Some(menu) = ensure_child(tree, web, "menu", ContainerKind::Map) else {
-        return;
-    };
-    let Some(array) = ensure_child(tree, menu, category, ContainerKind::Array) else {
-        return;
-    };
-    let index = tree.array_len(array).unwrap_or(0);
-    let value = tree.alloc_scalar(label.to_string(), ScalarDisplay::Text, None);
-    set_array_value(tree, array, index, value);
-}
-
-fn resolve_dynamics(tree: &mut Tree, root: NodeId) {
-    let (default_text, default_display) = {
-        let daemon = tree.map_get(root, "daemon");
-        let scalar = daemon
-            .and_then(|id| tree.map_get(id, "defaultinterval"))
-            .and_then(|id| tree.scalar(id));
-        match scalar {
-            Some(scalar) => (scalar.text.to_string(), scalar.display),
-            None => ("1".to_string(), ScalarDisplay::Number),
-        }
-    };
-
-    let max_interval = resolve_dynamic_intervals(tree, root, &default_text, default_display);
-    set_map_scalar(
-        tree,
-        root,
-        "maxinterval",
-        &max_interval.to_string(),
-        ScalarDisplay::Number,
-    );
-}
-
-fn resolve_dynamic_intervals(
-    tree: &mut Tree,
-    root: NodeId,
-    default_text: &str,
-    default_display: ScalarDisplay,
-) -> u128 {
-    let mut max_interval: u128 = 1;
-    let Some(dynamic) = ensure_child(tree, root, "dynamic", ContainerKind::Array) else {
-        return max_interval;
-    };
-    let len = tree.array_len(dynamic).unwrap_or(0);
-    for index in 0..len {
-        let Some(entry) = tree.array_get(dynamic, index) else {
-            continue;
-        };
-        if !tree.is_map(entry) {
-            continue;
-        }
-        resolve_dynamic_interval(tree, entry, default_text, default_display);
-        let interval = tree
-            .map_get(entry, "interval")
-            .and_then(|id| tree.scalar_text(id))
-            .and_then(|text| text.parse::<i64>().ok());
-        if let Some(interval) = interval {
-            let interval = interval.max(0) as u128;
-            if interval > max_interval {
-                if let Some(next) = least_common_multiple(max_interval, interval) {
-                    max_interval = next;
-                }
-            }
-        }
-    }
-    max_interval
-}
-
-fn resolve_dynamic_interval(
-    tree: &mut Tree,
-    entry: NodeId,
-    default_text: &str,
-    default_display: ScalarDisplay,
-) {
-    let current = tree.map_get(entry, "interval");
-    let needs_default = match current {
-        None => true,
-        Some(id) => is_falsy_node(tree, id),
-    };
-    if needs_default {
-        let display = if canonical_integer(default_text).is_some() {
-            ScalarDisplay::Number
-        } else {
-            default_display
-        };
-        set_map_scalar(tree, entry, "interval", default_text, display);
-        return;
-    }
-
-    let Some(id) = tree.map_get(entry, "interval") else {
-        return;
-    };
-    let Some(scalar) = tree.scalar(id) else {
-        return;
-    };
-    let (text, display) = (scalar.text.to_string(), scalar.display);
-    if display == ScalarDisplay::Number || canonical_integer(&text).is_none() {
-        return;
-    }
-    // Legacy numeric comparison marks canonical integers as numeric while
-    // preserving non-canonical text such as "04" as text.
-    let origin = tree.origin(id).cloned();
-    let replacement = tree.alloc_scalar(text, ScalarDisplay::Number, origin);
-    insert_map_value(tree, entry, "interval", replacement);
-}
-
-fn canonical_integer(text: &str) -> Option<i64> {
-    let value = text.parse::<i64>().ok()?;
-    (value.to_string() == text).then_some(value)
-}
-
-fn least_common_multiple(a: u128, b: u128) -> Option<u128> {
-    let divisor = greatest_common_divisor(a, b);
-    (a / divisor).checked_mul(b)
-}
-
-fn greatest_common_divisor(mut a: u128, mut b: u128) -> u128 {
-    while b != 0 {
-        let remainder = a % b;
-        a = b;
-        b = remainder;
-    }
-    a
-}
-
-fn resolve_rrd_index(tree: &mut Tree, root: NodeId) {
-    let entries = collect_rrd_entries(tree, root);
-    let value = if entries.is_empty() {
-        let readonly = tree
-            .map_get(root, "daemon")
-            .and_then(|daemon| tree.map_get(daemon, "readonly"))
-            .is_some_and(|readonly| is_truthy_node(tree, readonly));
-        if readonly {
-            tree.alloc_undef(None)
-        } else {
-            tree.alloc_array(None)
-        }
-    } else {
-        let array = tree.alloc_array(None);
-        for (index, (_, entry)) in entries.iter().enumerate() {
-            set_array_value(tree, array, index, *entry);
-        }
-        array
-    };
-    insert_map_value(tree, root, "rrd", value);
-}
-
-fn collect_rrd_entries(tree: &Tree, root: NodeId) -> Vec<(NodeId, NodeId)> {
-    let mut entries = Vec::new();
-    for array_key in ["static", "dynamic"] {
-        let Some(array) = tree.map_get(root, array_key) else {
-            continue;
-        };
-        if !tree.is_array(array) {
-            continue;
-        }
-        let Some(items) = tree.array_items(array) else {
-            continue;
-        };
-        for entry in items.iter().flatten() {
-            if !tree.is_map(*entry) {
-                continue;
-            }
-            let Some(rrd_node) = tree.map_get(*entry, "rrd") else {
-                continue;
-            };
-            if is_truthy_node(tree, rrd_node) {
-                entries.push((rrd_node, *entry));
-            }
-        }
-    }
-    entries.sort_by_key(|(rrd_node, _)| *rrd_node);
-    entries
-}
-
-fn resolve_identity(tree: &mut Tree, daemon: NodeId, accounts: &Accounts) {
-    let uid = resolve_account_id(tree, daemon, "user", |user| accounts.uid(user));
-    let gid = resolve_account_id(tree, daemon, "group", |group| accounts.gid(group));
-    set_map_scalar(tree, daemon, "uid", &uid.to_string(), ScalarDisplay::Number);
-    set_map_scalar(tree, daemon, "gid", &gid.to_string(), ScalarDisplay::Number);
-}
-
-fn resolve_account_id(
-    tree: &Tree,
-    daemon: NodeId,
-    field: &str,
-    lookup: impl FnOnce(&str) -> Option<u32>,
-) -> u32 {
-    tree.map_get(daemon, field)
-        .and_then(|id| tree.scalar_text(id))
-        .and_then(lookup)
-        .unwrap_or(1000)
 }
 
 #[cfg(test)]
@@ -1796,7 +1495,7 @@ mod tests {
     }
 
     fn resolve_tree(tree: Tree, context: &ResolveContext) -> Tree {
-        resolve(tree, context)
+        resolve(tree, context, &crate::modules::config_registry())
     }
 
     fn map_field(tree: &Tree, parent: NodeId, key: &str) -> NodeId {
@@ -2934,7 +2633,7 @@ mod tests {
 
         let outcome = load_one(&path);
         assert!(outcome.is_ok(), "unexpected events: {:?}", outcome.events);
-        let tree = resolve(outcome.tree, &ResolveContext::new("resolved-version"));
+        let tree = resolve_tree(outcome.tree, &ResolveContext::new("resolved-version"));
 
         let root = tree.root();
         assert_eq!(field_text(&tree, root, "version"), "resolved-version");
