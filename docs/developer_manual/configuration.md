@@ -15,12 +15,12 @@ Loading, resolution and rendering form a three-stage process centred on a
 single data structure, the configuration `Tree`.
 
 <figure>
-<img src="images/configuration-flow.drawio.png" alt="Configuration flow from legacy .conf files through the Loader and Tree modules to the Dumper and rendered JSON">
-<figcaption>Configuration flow from legacy <code>.conf</code> files through loading and resolution to the rendered JSON</figcaption>
+<img src="images/configuration-flow.drawio.png" alt="Configuration flow from .conf files through the Loader and Tree modules to the Dumper and rendered JSON">
+<figcaption>Configuration flow from <code>.conf</code> files through loading and resolution to the rendered JSON</figcaption>
 </figure>
 
-`loader::load_files` reads the legacy `.conf` files, including files referenced
-with `include=`, remaps the legacy indexed namespaces and builds an ordered
+`loader::load_files` reads the `.conf` files, including files referenced
+with `include=`, remaps the indexed namespaces and builds an ordered
 `Tree` that records the source file and line of each value. Malformed lines,
 missing or invalid includes, include cycles and shape conflicts stop the load
 at the first error; `LoadOutcome` carries the `Tree` and the first localized
@@ -94,7 +94,7 @@ web.status.1.content.1.line.1="Used: " + Percent(data.memory_used,data.memory_to
 
 #### Step 1: loading (`loader::load_files`)
 
-The loader parses the files, remaps the legacy indices (`static.1` → `[0]`,
+The loader parses the files, remaps the indices (`static.1` → `[0]`,
 `dynamic.1` → `[0]`, `content.1` → `[0]`), and returns the raw `Tree`:
 
 ```text
