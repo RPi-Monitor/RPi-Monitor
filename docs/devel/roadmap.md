@@ -33,8 +33,9 @@ Normal startup applies documented defaults with a log, disables invalid source
 entries with a diagnostic, and fails for an invalid or unsupported
 `postprocess` expression, a missing referenced key, or a dependency cycle.
 Structure defaults and strict checks as `ConfigContribution` contributions
-behind an explicit registry: the core contribution is always compiled, and
-module-specific contributions are added with their owning modules.
+behind an explicit registry: the core and `daemon` configuration contributions
+are always compiled, and module-specific contributions are added with their
+owning modules.
 
 **Expected result:** valid legacy configurations load compatibly; `-s` prints
 the resolved configuration, `--check-config` validates it without runtime side

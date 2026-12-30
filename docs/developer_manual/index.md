@@ -18,7 +18,10 @@ other modules. The `web` and `snmp` modules are in-process; only the
 <figcaption>Target architecture of the Rust port</figcaption>
 </figure>
 
+The [Modular architecture and Cargo features](modular-architecture.md) chapter
+summarises module boundaries, configuration ownership and feature usage.<br>
 The [Target architecture](target-architecture.md) chapter describes the design
-principles, component roles and operating flows in full. The
+principles, component roles and operating flows in full.<br>
+The
 [Configuration](configuration.md) chapter documents the configuration code that
 is implemented in the repository.

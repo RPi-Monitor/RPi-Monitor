@@ -3,6 +3,25 @@
 This glossary defines the language used to discuss the RPi-Monitor daemon and
 the values it collects and presents.
 
+**Core**:
+The always-compiled orchestration and collection component: configuration
+loading, scheduling, raw collection, the raw state registry, the Tokio runtime,
+the bus and Host API, module startup, and the daemon process lifecycle (runtime
+logging and log rotation, signals and the PID file).
+_Avoid_: daemon, daemon configuration, module
+
+**Daemon**:
+The `rpimonitord` process and its lifecycle (daemonize, signals, PID file,
+runtime logging and log rotation). It is not a runtime module.
+_Avoid_: Core, daemon configuration
+
+**Daemon configuration**:
+The always-compiled `daemon` configuration module that owns `daemon.*` defaults,
+derived identity fields and validation of daemon parameters such as `loglevel`
+and `logfile`; modules validate the `daemon.*` keys they consume. It has no
+runtime task.
+_Avoid_: Core, daemon process
+
 **KPI**:
 A value RPi-Monitor observes or derives about the monitored system.
 _Avoid_: metric, datapoint
@@ -32,8 +51,8 @@ expressions. Nodes are KPIs and edges are inter-KPI references; missing keys
 and cycles are configuration errors.
 
 **Effective configuration**:
-The configuration values the daemon uses after legacy defaults and derived
-fields have been applied. Configured values that are neither absent nor
+The configuration values the daemon uses after the documented defaults and
+derived fields have been applied. Configured values that are neither absent nor
 legacy-falsy are preserved when applying defaults. Once resolved, a value
 supplied by a default and an explicitly configured value are indistinguishable.
 _Avoid_: resolved config, merged configuration
