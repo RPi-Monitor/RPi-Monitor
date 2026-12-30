@@ -2,5 +2,6 @@
 
 [Introduction](index.md)
 
-- [Configuration](configuration.md)
 - [Target architecture](target-architecture.md)
+- [Modular architecture and Cargo features](modular-architecture.md)
+- [Configuration](configuration.md)

@@ -20,7 +20,7 @@ These rules directly guide development:
 | P4  | **Communication over the bus, never direct calls** | A typed request + `oneshot` reply travels on the bus directly between modules (e.g. `web` → `status`), **without going through the Core**. The Core does not route business requests.                                                                                                                                                                                                                                                                                                                            |
 | P5  | **One Tokio runtime for Core and modules**         | The Core owns a single Tokio `multi_thread` runtime; scheduling, collection, module tasks, HTTP/SNMP servers and the bus are async tasks on it. Modules receive the runtime `Handle` and typed `ModuleContext` from the Host API, create no runtime of their own, and expose async trait methods returning boxed futures. Blocking disk/RRD I/O and heavy serialization run on the blocking pool (`spawn_blocking`), never on runtime workers. Shutdown cancels and joins module tasks before the process exits. |
 | P6  | **Process boundaries only when justified**         | `web` and `snmp` are in-process and talk to other modules through the bus/Host API. Only the `pass_persist` shim `rpimonitord-snmp` is external (launched by `snmpd`): it is a client of the NDJSON Unix socket served by `snmp`.                                                                                                                                                                                                                                                                                |
-| P7  | **Single configuration source**                    | Existing `*.conf` files, no migration. Each module owns its namespace (`web.*`, etc.) and contributes its defaults, derived fields and strict checks for its owned keys (`snmpagent.*`, `web.*`, per-metric `rrd`, `min`, `max`); only always-compiled core settings live in the Core. A feature that is not compiled contributes nothing and leaves configured keys opaque.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| P7  | **Single configuration source**                    | Existing `*.conf` files, no migration. Each module owns its namespace (`web.*`, etc.) and contributes its defaults, derived fields and strict checks for its owned keys (`snmpagent.*`, `web.*`, per-metric `rrd`, `min`, `max`). The always-compiled `daemon` configuration contribution owns `daemon.*` defaults and derived fields; modules validate the `daemon.*` keys they consume. Only always-compiled core collection settings live in the Core. A feature that is not compiled contributes nothing and leaves configured keys opaque.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | P8  | **Bounded per-module snapshot FIFOs**               | Each consumer module has a bounded FIFO for final `CycleSnapshot` messages published by `postprocess`. The publisher never waits: if a FIFO is full, it drops the new snapshot for that module and leaves already queued snapshots to drain in order. The Core → `postprocess` raw snapshot path uses the same bounded drop-new FIFO semantics: a full input FIFO rejects the new raw snapshot, publishes no final snapshot for that tick, and logs the drop. Dropped snapshots are not reconstructed. Every drop is logged with repeated identical messages summarized as `last log repeated x time`. A global capacity has a default and can be overridden per module. Typed request/reply traffic and alert events use separate bus paths. All modules subscribe before the first collection cycle and receive the first snapshot. |
 | P9  | **Observable compatibility**                       | The contract is the `tests/rust-e2e` black-box suite (run against either implementation through a SUT selector) plus a golden corpus captured from the Perl version. Legacy postprocess syntax and the documented expressions used by shipped configurations remain compatible; new syntax is additive only. Unsupported expressions fail loudly at load time with file and line.                                                                                                                                                                                                                                                                                                                                                |
 | P10 | **Compiled-in modules, failure containment**       | No dynamic loading and no extension ABI. A compiled-in module whose startup fails is logged and disabled. The mandatory `postprocess` module is always compiled and active; its configuration/DAG validation failures stop startup instead of disabling it. The release profile sets `panic = "abort"`: a panic or crash aborts the process. A service manager may restart it, but systemd is not required for normal daemon operation.                                                                                                                                                                                                                                                                     |
@@ -44,6 +44,9 @@ These rules directly guide development:
 | `web`              | Async HTTP server in the main process: listens on port 8888, serves static files and JSON/RRD endpoints (file reads on the blocking pool); talks over the async bus/Host API.                                                                                                                                                                                                                    |
 | `snmp`             | In-process async task: MIB/OID tree logic + async NDJSON Unix socket server; keeps the latest snapshot from the bus and answers OID queries from it.                                                                                                                                                                                                                                             |
 | `rpimonitord-snmp` | `pass_persist` shim launched by `snmpd`; NDJSON client of the `snmp` Unix socket (only process boundary).                                                                                                                                                                                                                                                                                        |
+
+The daemon process lifecycle (daemonize, signals, PID file, file logging and log
+rotation) belongs to the Core and the binary; `daemon` is not a runtime module.
 
 The Core has no history and no post-process state: its raw state registry
 holds only the current Raw value, timestamp and validity of each metric, so
@@ -248,16 +251,22 @@ Ownership of configuration rules follows the module boundary:
 
 | Owner | Owned defaults, derived fields and validation |
 | --- | --- |
-| Core (always compiled) | `daemon.*` defaults, derived identity, dynamic interval default and `maxinterval`; `static.N`/`dynamic.N` entry shape, `name` syntax and global uniqueness, `regexp`, `interval`, legacy tolerance for absent/empty `source`/`regexp`/`default`, and root `version`. |
+| Core (always compiled) | Dynamic interval default and `maxinterval`; `static.N`/`dynamic.N` entry shape, `name` syntax and global uniqueness, `regexp`, `interval`, legacy tolerance for absent/empty `source`/`regexp`/`default`, and root `version`. |
+| `daemon` configuration (always compiled, no feature) | `daemon.*` defaults, derived identity fields (`uid`/`gid`) and validation of daemon parameters such as `loglevel` and `logfile`. Modules validate the `daemon.*` keys they consume; for example, `web` validates `daemon.webroot`. |
 | `status` | `web.*`: `web.page` defaults, derived `web.menu` and content containers, and validation of `web.*` rules. |
 | `snmp` | `snmpagent.*` defaults and validation. |
 | `rrd` | Derived root `rrd` index and validation of per-entry `rrd`, `min` and `max` attributes. |
 | `alerts` | `alert.*` defaults and validation when the alerts module lands. |
 | `postprocess` (no feature) | `postprocess` expression syntax, missing KPI references and dependency cycle validation. |
 
-Each feature contributes one `ConfigContribution` implementation. The generic
-configuration layer defines the trait, the shared `Tree` and `ResolveContext`
-types, the diagnostic types and the checker runner:
+The `daemon` configuration module is a `ConfigContribution` only: it has no
+`Module` implementation and no runtime task. The daemon process lifecycle
+remains in the Core and the binary.
+
+Each configuration owner contributes one `ConfigContribution` implementation;
+feature-gated owners register theirs only when the feature is compiled. The
+generic configuration layer defines the trait, the shared `Tree` and
+`ResolveContext` types, the diagnostic types and the checker runner:
 
 ```rust
 pub trait ConfigContribution {
@@ -277,16 +286,17 @@ pub trait ConfigContribution {
   stop the flow before feature checkers run.
 - The `config` module owns a `ConfigRegistry` holding a static slice of
   contributions. The composition root in `src/modules/mod.rs` builds the list
-  explicitly: the always-on core contribution first, then each enabled
-  feature's contribution under `#[cfg(feature = "...")]`. `main` passes the
-  registry to resolution, `-s`, `--check-config` and startup. No
-  `inventory`/`linkme` or runtime registration is used, and `config` never
-  depends on module code.
-- Contributions run in the fixed registry order: core first, then enabled
-  features in the order listed by the module registry. Resolution applies
-  defaults in that order; validation checks in that order and stops at the
-  first error. The order is deterministic and independent of key insertion
-  order in configuration files.
+  explicitly: the always-compiled `core` contribution, the always-compiled
+  `daemon` configuration contribution, the always-compiled `postprocess`
+  contribution, then each enabled feature's contribution under
+  `#[cfg(feature = "...")]`. `main` passes the registry to resolution, `-s`,
+  `--check-config` and startup. No `inventory`/`linkme` or runtime registration
+  is used, and `config` never depends on module code.
+- Contributions run in the fixed registry order: `core`, `daemon`
+  configuration, `postprocess`, then enabled features in the order listed by
+  the module registry. Resolution applies defaults in that order; validation
+  checks in that order and stops at the first error. The order is deterministic
+  and independent of key insertion order in configuration files.
 - Compile-time features and runtime legacy switches are independent. `-n`/
   `--noserver` or `-r`/`--readonly` select which compiled modules start; the
   `web` and `rrd` contributions remain registered whenever their features are
@@ -303,8 +313,9 @@ The configuration flow is:
    invalid value in a file.
 3. Resolution applies defaults and derived fields from the registry
    contributions in registry order.
-4. The strict checker runs the core contribution and the enabled feature
-   contributions in registry order, stopping on the first error.
+4. The strict checker runs the always-compiled contributions (`core`,
+   `daemon` configuration, `postprocess`) and the enabled feature contributions
+   in registry order, stopping on the first error.
 5. `--check-config`, `-s` and normal startup share this pipeline. They reject
    invalid configuration without repair or runtime side effects; callers map a
    failing verdict to exit code `1`.
@@ -334,8 +345,10 @@ code, never inside the generic loader, resolver or checker algorithms.
 
 Modules are compiled in and instantiated only at startup. Most modules are
 enabled by a Cargo feature; the mandatory `postprocess` module has no feature
-and is always compiled. The legacy switches select which compiled modules
-start at runtime, with no new configuration keys:
+and is always compiled. The `daemon` configuration module is not a runtime
+module: it has no lifecycle entry and its contribution is always registered.
+The legacy switches select which compiled modules start at runtime, with no new
+configuration keys:
 
 | Module        | Cargo feature | Started when                                                                                      |
 | ------------- | ------------- | ------------------------------------------------------------------------------------------------- |
@@ -356,11 +369,13 @@ keep running.
 
 ### Rust module interface
 
-- A module is a Rust type in its own directory under `src/modules/`,
+- A runtime module is a Rust type in its own directory under `src/modules/`,
   implementing the `Module` trait from the shared `api` module (`src/api/`);
   the trait, `ModuleContext`, bus messages and errors live there. A module's
   code and its optional dependencies are only compiled when its Cargo feature
-  is enabled; `postprocess` is the exception, always compiled and started.
+  is enabled; `postprocess` is the exception, always compiled and started. The
+  `daemon` configuration module is a `ConfigContribution` only and does not
+  implement `Module`.
 - The Core holds the fixed list of module constructors and instantiates, at
   startup, those selected by the legacy switches. Everything is compiled into
   `rpimonitord` with the same toolchain and lockfile: no extension ABI and no
@@ -529,7 +544,7 @@ runtime. Nothing is loaded at runtime.
 ## 8. Phasing
 
 1. Skeleton and logging: workspace, CLI, `-h`, `-V`, built-in file logging and rotation, and the SUT selector in the e2e harness.
-2. Configuration: ordered parser, includes, defaults, `-s`, and side-effect-free `--check-config` with located validation errors. Defaults and strict checks are structured as `ConfigContribution` contributions behind a registry, with the core contribution always compiled and module-specific contributions added with their owning features.
+2. Configuration: ordered parser, includes, defaults, `-s`, and side-effect-free `--check-config` with located validation errors. Defaults and strict checks are structured as `ConfigContribution` contributions behind a registry, with the core and `daemon` configuration contributions always compiled and module-specific contributions added with their owning features.
 3. Core collection and post-processing semantics: parallel sources, dependencies, regex extraction into Raw values, timeouts, expression/DAG validation, legacy-compatible plus additive syntax, carry-forward, and `n-1`.
 4. Scheduler and state: LCM scheduling, raw metric state, complete immutable snapshots, and bounded module FIFOs.
 5. Module framework: `Module` trait and `api` module, Cargo features (all enabled by default), task startup/cancellation, legacy module selection, failure containment, light build without `snmp`, and the mandatory `postprocess` module publishing the final snapshot. Features gate module code, optional dependencies and configuration contributions; a disabled feature contributes no defaults and no checker and leaves configured keys opaque.
