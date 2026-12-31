@@ -27,3 +27,4 @@
   - [Contributing](41_contributing.md)
   - [Authors and licenses](42_license.md)
   - [Release notes](43_changelog.md)
+  - [Updating the documentation](44_documentation.md)
