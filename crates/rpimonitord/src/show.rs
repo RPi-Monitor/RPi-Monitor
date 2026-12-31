@@ -5,9 +5,11 @@ use std::path::Path;
 use chrono::{Datelike, Local, NaiveDateTime, Timelike};
 
 use crate::cli::{self, CliOptions};
+use crate::config::contribution::{Accounts, ResolveContext};
 use crate::config::dumper;
-use crate::config::loader::{self, Accounts, LoadEvent, ResolveContext};
+use crate::config::loader::{self, LoadEvent};
 use crate::config::tree::{Tree, TreeError};
+use crate::modules;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum CommandError {
@@ -207,7 +209,7 @@ pub(crate) fn run_show(
         version: host_time.version,
         accounts: host_accounts(),
     };
-    let resolved = loader::resolve(tree, &context);
+    let resolved = modules::config_registry().resolve(tree, &context);
     let loglevel = effective_loglevel(&resolved, options.verbosity);
     let output = dumper::render(&resolved)?;
 
@@ -278,7 +280,7 @@ mod tests {
 
         let tree = load_configuration(&options).expect("load configuration");
         let context = ResolveContext::new("test-version");
-        let resolved = loader::resolve(tree, &context);
+        let resolved = modules::config_registry().resolve(tree, &context);
         let output = dumper::render(&resolved).expect("render configuration");
         let value: serde_json::Value =
             serde_json::from_str(&output).expect("show output should be valid JSON");
@@ -363,7 +365,8 @@ mod tests {
         };
 
         let tree = load_configuration(&options).expect("load configuration");
-        let resolved = loader::resolve(tree, &ResolveContext::new("test-version"));
+        let resolved =
+            modules::config_registry().resolve(tree, &ResolveContext::new("test-version"));
         assert_eq!(effective_loglevel(&resolved, 0), "2");
         assert_eq!(effective_loglevel(&resolved, 3), "3");
     }
