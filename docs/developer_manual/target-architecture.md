@@ -142,8 +142,8 @@ consumer module's FIFO.
 ### Daemon startup
 
 ```text
-1. Parse CLI and configuration (+ includes, defaults, daemon.user/group)
-2. Validate configuration, build and validate the post-process DAG; apply documented defaults and report invalid entries
+1. Parse CLI and load configuration (+ includes, CLI overrides, daemon.user/group)
+2. Apply documented defaults and derived fields, strictly validate the effective configuration and build/validate the post-process DAG; any configuration error stops startup before modules run
 3. Instantiate the compiled modules selected by the legacy switches (including the mandatory postprocess module), subscribe consumers to the bus and spawn their async tasks
 4. Collect static metrics once, run the first dynamic cycle: Core hands the collected Raw values to postprocess, which updates its Raw state, evaluates the DAG and publishes the first final snapshot
 5. Start web (:8888 HTTP) and, when included, snmp (NDJSON Unix socket) listeners
@@ -218,8 +218,11 @@ signal → stop collection → close listeners, cancel and join module tasks (ti
   defaults and derived fields contributed by enabled features in place to the
   configuration `Tree`. Once resolved, a defaulted value and an explicitly
   configured value are indistinguishable in the tree; no resolution report or
-  correction log is produced. An invalid source entry is disabled with a
-  diagnostic while other sources can continue.
+  correction log is produced. Any configuration error — structural, semantic
+  or in a KPI entry — stops startup; invalid configuration is never repaired
+  or automatically disabled. Missing external KPI source files or programs are
+  not configuration errors, and legacy tolerance for absent or empty
+  `source`, `regexp` and `default` is preserved.
 - The loader reports lexical and structural configuration errors it can detect
   while reading files, with their source location. Semantic constraints, such
   as an out-of-range port, are checked by the strict checker using the

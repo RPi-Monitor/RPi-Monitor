@@ -29,9 +29,11 @@ namespaces and first-appearance indexing. Keep `-s` as the complete effective
 configuration dump, including defaults. Add side-effect-free `--check-config`:
 it must not start modules or create datastore/webroot files, and must return a
 non-zero exit status with file/line diagnostics for invalid configuration.
-Normal startup applies documented defaults with a log, disables invalid source
-entries with a diagnostic, and fails for an invalid or unsupported
-`postprocess` expression, a missing referenced key, or a dependency cycle.
+Normal startup applies documented defaults and fails with file/line
+diagnostics on any structural or semantic configuration error, including an
+invalid KPI entry, an invalid or unsupported `postprocess` expression, a
+missing referenced key, or a dependency cycle; configuration is never repaired
+or automatically disabled.
 Structure defaults and strict checks as `ConfigContribution` contributions
 behind an explicit registry: the core and `daemon` configuration contributions
 are always compiled, and module-specific contributions are added with their

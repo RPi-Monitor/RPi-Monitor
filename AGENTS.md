@@ -24,8 +24,12 @@
 - When a code or architecture change affects the existing developer manual or
   its diagrams, update them in the same commit as the change, after the user
   has authorized the documentation update.
-- After finishing a documentation update, use the `/documentation-review`
-  skill so the user can validate and comment on it.
+- After updating the rendered documentation site (`docs/user_manual/`,
+  `docs/developer_manual/`, `site/`, or their diagrams), use the
+  `/documentation-review` skill so the user can validate and comment on the
+  built pages. Do not use it for plain Markdown reference files that are not
+  published in `_site` (ADRs, `GLOSSARY.md`, `CODING_STANDARDS.md`,
+  `docs/devel/roadmap.md`, or steering documents).
 
 ## Agent skills
 
