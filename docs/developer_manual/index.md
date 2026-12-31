@@ -20,6 +20,9 @@ other modules. The `web` and `snmp` modules are in-process; only the
 
 The [Modular architecture and Cargo features](modular-architecture.md) chapter
 summarises module boundaries, configuration ownership and feature usage.<br>
+The [Internal data management](internal-data-management.md) chapter explains
+how configuration becomes runtime data and how cycle snapshots reach
+modules.<br>
 The [Target architecture](target-architecture.md) chapter describes the design
 principles, component roles and operating flows in full.<br>
 The

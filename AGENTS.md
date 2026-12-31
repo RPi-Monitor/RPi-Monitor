@@ -24,6 +24,8 @@
 - When a code or architecture change affects the existing developer manual or
   its diagrams, update them in the same commit as the change, after the user
   has authorized the documentation update.
+- After finishing a documentation update, use the `/documentation-review`
+  skill so the user can validate and comment on it.
 
 ## Agent skills
 

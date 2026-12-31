@@ -44,10 +44,11 @@ effects, and defaults and validation rules come from registered contributions.
 ### 3. Metrics collection and post-processing
 
 Implement parallel collection with dependencies and timeouts, regex extraction
-into Raw values, and the mandatory `postprocess` module: build and validate the
-DAG from configuration, evaluate the legacy-compatible and additive expression
-subset (including `n-1`), apply carry-forward/default semantics, and produce
-Raw and PostProcessed values.
+into Raw values, and the mandatory `postprocess` module: compile the ordered
+KPI plan and `KpiId` lookup, build and validate the DAG from configuration,
+evaluate the legacy-compatible and additive expression subset (including
+`n-1`), apply carry-forward/default semantics, and produce Raw and
+PostProcessed values.
 
 **Expected result:** due sources are evaluated in the correct order and produce
 Raw and PostProcessed values usable for the cycles; missing keys, cycles and
@@ -55,12 +56,14 @@ unsupported expressions fail at load with file and line.
 
 ### 4. Scheduler, state and bus
 
-Implement the scheduler (LCM), the raw state registry, immutable snapshots and
-bounded FIFO delivery (Core → `postprocess` raw snapshots and `postprocess` →
-consumer modules). A full FIFO rejects the newly arriving snapshot while
-previously queued snapshots continue to drain. Keep typed request/reply traffic
-and alert events on separate paths. Log every snapshot drop and summarize
-repeated identical messages.
+Implement the scheduler (LCM), authoritative Raw state and carry-forward in
+`postprocess` (with a read-only Core Raw cache for `data.<name>` dependencies),
+flat typed immutable snapshots ordered by `KpiId`, and bounded FIFO delivery
+(Core → `postprocess` collected Raw values and `postprocess` → consumer
+modules). A full FIFO rejects the newly arriving snapshot while previously
+queued snapshots continue to drain. Keep typed request/reply traffic and alert
+events on separate paths. Log every snapshot drop and summarize repeated
+identical messages.
 
 **Expected result:** each scheduled cycle produces and publishes a complete snapshot, in configuration order.
 

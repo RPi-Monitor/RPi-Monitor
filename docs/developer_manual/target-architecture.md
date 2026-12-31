@@ -14,17 +14,17 @@ These rules directly guide development:
 
 | #   | Principle                                          | Concrete application                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | --- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1  | **The Core only orchestrates and collects**        | Config, scheduling, collection, regex extraction, module startup, and the raw state registry (current raw values, timestamps and validity needed to build the raw snapshot). No post-process DAG, history, RRD, alert, web, SNMP, or NDJSON socket logic in the Core.                                                                                                                                                                                                                                                                                                                      |
-| P2  | **One collection pass, one raw snapshot, one published cycle snapshot** | Only sources due this tick are collected, in parallel with per-source timeouts; a source referencing `data.<name>` waits for the metrics it reads. Results are restored to configuration order, merged with retained raw values, and handed once per cycle to the mandatory `postprocess` module through a bounded FIFO. `postprocess` evaluates the DAG and publishes the complete final snapshot as `DataCollected(Arc<CycleSnapshot>)`.                                                                                                                                                                                                                                                             |
-| P3  | **The cycle snapshot is the only shared data**     | Each cycle publishes one immutable `DataCollected(Arc<CycleSnapshot>)` holding every KPI's Raw and PostProcessed values — collected this tick or retained — in configuration order. Downstream modules consume the PostProcessed value as the KPI value; Raw remains internal to the snapshot. State is owned where it is used: `postprocess` owns the DAG and one previous-cycle snapshot for `n-1`, `alerts` owns alert state, `status` and `snmp` keep the latest snapshot, and RRD files are read directly from the datastore on the blocking pool. The Core keeps only the current Raw values needed to build the raw snapshot: no history, no per-module views.                                                                                    |
+| P1  | **The Core only orchestrates and collects**        | Config loading and startup compilation (ordered KPI plan and `KpiId` lookup), scheduling, collection, regex extraction, and module startup; the Core keeps a read-only Raw cache only to resolve `data.<name>` dependencies during collection. No authoritative Raw state, post-process DAG, history, RRD, alert, web, SNMP, or NDJSON socket logic in the Core. |
+| P2  | **One collection pass, one raw hand-off, one published cycle snapshot** | Only sources due this tick are collected, in parallel with per-source timeouts; a source referencing `data.<name>` waits for the metrics it reads and resolves them through the Core's read-only Raw cache. Results are restored to configuration order and submitted once per cycle to the mandatory `postprocess` module through a bounded FIFO. `postprocess` updates its authoritative Raw state, evaluates the DAG and publishes the complete final snapshot as `DataCollected(Arc<CycleSnapshot>)`. |
+| P3  | **The cycle snapshot is the only shared data**     | Each cycle publishes one immutable `DataCollected(Arc<CycleSnapshot>)` holding every KPI's PostProcessed value — after carry-forward and DAG evaluation — ordered by `KpiId` (all `static` then all `dynamic`, each in configuration order), plus timestamp, validity and numeric interpretation. Downstream modules consume the PostProcessed value as the KPI value; Raw values are not in the snapshot. State is owned where it is used: `postprocess` owns the authoritative Raw state, carry-forward, the DAG and one previous-cycle snapshot for `n-1`, `alerts` owns alert state, `status` and `snmp` keep the latest snapshot, and RRD files are read directly from the datastore on the blocking pool. The Core keeps only its read-only Raw cache for `data.<name>` dependencies: no authoritative Raw state, no history, no per-module views. |
 | P4  | **Communication over the bus, never direct calls** | A typed request + `oneshot` reply travels on the bus directly between modules (e.g. `web` → `status`), **without going through the Core**. The Core does not route business requests.                                                                                                                                                                                                                                                                                                                            |
 | P5  | **One Tokio runtime for Core and modules**         | The Core owns a single Tokio `multi_thread` runtime; scheduling, collection, module tasks, HTTP/SNMP servers and the bus are async tasks on it. Modules receive the runtime `Handle` and typed `ModuleContext` from the Host API, create no runtime of their own, and expose async trait methods returning boxed futures. Blocking disk/RRD I/O and heavy serialization run on the blocking pool (`spawn_blocking`), never on runtime workers. Shutdown cancels and joins module tasks before the process exits. |
 | P6  | **Process boundaries only when justified**         | `web` and `snmp` are in-process and talk to other modules through the bus/Host API. Only the `pass_persist` shim `rpimonitord-snmp` is external (launched by `snmpd`): it is a client of the NDJSON Unix socket served by `snmp`.                                                                                                                                                                                                                                                                                |
 | P7  | **Single configuration source**                    | Existing `*.conf` files, no migration. Each module owns its namespace (`web.*`, etc.) and contributes its defaults, derived fields and strict checks for its owned keys (`snmpagent.*`, `web.*`, per-metric `rrd`, `min`, `max`). The always-compiled `daemon` configuration contribution owns `daemon.*` defaults and derived fields; modules validate the `daemon.*` keys they consume. Only always-compiled core collection settings live in the Core. A feature that is not compiled contributes nothing and leaves configured keys opaque.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| P8  | **Bounded per-module snapshot FIFOs**               | Each consumer module has a bounded FIFO for final `CycleSnapshot` messages published by `postprocess`. The publisher never waits: if a FIFO is full, it drops the new snapshot for that module and leaves already queued snapshots to drain in order. The Core → `postprocess` raw snapshot path uses the same bounded drop-new FIFO semantics: a full input FIFO rejects the new raw snapshot, publishes no final snapshot for that tick, and logs the drop. Dropped snapshots are not reconstructed. Every drop is logged with repeated identical messages summarized as `last log repeated x time`. A global capacity has a default and can be overridden per module. Typed request/reply traffic and alert events use separate bus paths. All modules subscribe before the first collection cycle and receive the first snapshot. |
+| P8  | **Bounded per-module snapshot FIFOs**               | Each consumer module has a bounded FIFO for final `CycleSnapshot` messages published by `postprocess`. The publisher never waits: if a FIFO is full, it drops the new snapshot for that module and leaves already queued snapshots to drain in order. The Core → `postprocess` Raw-value path uses the same bounded drop-new FIFO semantics: a full input FIFO rejects the new Raw input, publishes no final snapshot for that tick, and logs the drop. Dropped snapshots are not reconstructed. Every drop is logged with repeated identical messages summarized as `last log repeated x time`. A global capacity has a default and can be overridden per module. Typed request/reply traffic and alert events use separate bus paths. All modules subscribe before the first collection cycle and receive the first snapshot. |
 | P9  | **Observable compatibility**                       | The contract is the `tests/rust-e2e` black-box suite (run against either implementation through a SUT selector) plus a golden corpus captured from the Perl version. Legacy postprocess syntax and the documented expressions used by shipped configurations remain compatible; new syntax is additive only. Unsupported expressions fail loudly at load time with file and line.                                                                                                                                                                                                                                                                                                                                                |
 | P10 | **Compiled-in modules, failure containment**       | No dynamic loading and no extension ABI. A compiled-in module whose startup fails is logged and disabled. The mandatory `postprocess` module is always compiled and active; its configuration/DAG validation failures stop startup instead of disabling it. The release profile sets `panic = "abort"`: a panic or crash aborts the process. A service manager may restart it, but systemd is not required for normal daemon operation.                                                                                                                                                                                                                                                                     |
-| P11 | **Isolated collection critical path**              | The collection task only collects, merges raw results, and hands the raw snapshot to `postprocess`. No disk/RRD I/O, JSON serialization, DAG evaluation, or module wait inside it; blocking work is sent to the blocking pool. Handing raw snapshots to `postprocess` and publishing final snapshots are non-blocking; modules run as independent async tasks.                                                                                                                                                                                                                                                                                   |
+| P11 | **Isolated collection critical path**              | The collection task only collects, restores configuration order, resolves `data.<name>` dependencies through the read-only Raw cache, and hands the collected Raw values to `postprocess`. No disk/RRD I/O, JSON serialization, DAG evaluation, or module wait inside it; blocking work is sent to the blocking pool. Handing Raw values to `postprocess` and publishing final snapshots are non-blocking; modules run as independent async tasks. |
 | P12 | **Self-contained runtime**                         | Collection, web, storage, logging and log rotation work without external runtime services. Logging and rotation are handled by the application; systemd is optional supervision. SNMP is an optional integration with `snmpd`. Build-time Rust crates are allowed.                                                                                                                                                                                                                                                 |
 
 ## 3. Overview
@@ -35,9 +35,9 @@ These rules directly guide development:
 
 | Component          | Responsibilities                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Core`             | Owns the single Tokio `multi_thread` runtime; parses config, schedules and collects raw values, keeps the raw state registry (current raw value, timestamp and validity of each metric), builds raw snapshots and hands them to `postprocess`, instantiates the compiled modules and spawns their tasks, provides the bus and Host API, owns file logging and log rotation, and handles signals and the PID file. Holds no post-process DAG, no history and never handles HTTP/SNMP requests. |
-| `postprocess`      | Mandatory async module between the Core and the bus: builds and validates the post-process DAG at startup from the configured `static`/`dynamic` `postprocess` expressions, evaluates Raw and PostProcessed values on every raw snapshot in topological order, retains one previous-cycle snapshot for `n-1`, and publishes the complete `CycleSnapshot` on the bus. Evaluates expressions natively in Rust; unsupported expressions fail at load. |
-| `Tokio bus`        | Delivers final cycle snapshots from `postprocess` through a bounded FIFO per consumer module, and carries separate typed requests/replies and alert events between modules. The Core → `postprocess` raw snapshot path is a dedicated bounded FIFO with the same drop-new semantics.                                                                                                                                                                                                                                                         |
+| `Core`             | Owns the single Tokio `multi_thread` runtime; parses config and compiles its ordered KPI plan and `KpiId` lookup at startup, schedules and collects Raw values, keeps a read-only Raw cache only to resolve `data.<name>` dependencies during collection, hands collected Raw values to `postprocess`, instantiates the compiled modules and spawns their tasks, provides the bus and Host API, owns file logging and log rotation, and handles signals and the PID file. Holds no authoritative Raw state, no post-process DAG, no history and never handles HTTP/SNMP requests. |
+| `postprocess`      | Mandatory async module between the Core and the bus: builds and validates the post-process DAG at startup from the configured `static`/`dynamic` `postprocess` expressions, resolving KPI references through the Core's `KpiId` table; owns the authoritative Raw state (carry-forward) and one previous-cycle snapshot for `n-1`; evaluates Raw and PostProcessed values on every raw input in topological order, and publishes the complete `CycleSnapshot` on the bus. Evaluates expressions natively in Rust; unsupported expressions fail at load. |
+| `Tokio bus`        | Delivers final cycle snapshots from `postprocess` through a bounded FIFO per consumer module, and carries separate typed requests/replies and alert events between modules. The Core → `postprocess` Raw-value path is a dedicated bounded FIFO with the same drop-new semantics. |
 | `rrd`              | Async task: creates and updates RRD files via `rrrdb` on the blocking pool; writes every configured RRD metric on every snapshot (`value` or `U`), as the Perl version does.                                                                                                                                                                                                                     |
 | `alerts`           | Async task: evaluates rules on every snapshot against current values, holds the state machine (`alertstate`, `currentalertdate`, `maxalertduration`, `lastsendalertdate`, `resendperiod`, `currentcanceldate`, `cancelvalidation`), emits `AlertRaised`/`AlertCleared`/`AlertResent`, and publishes its full alert state on change so `status` can render the `alert` section of `dynamic.json`. |
 | `status`           | Async task: read-only JSON rendering; keeps the latest snapshot from the bus, merges the alert state published by `alerts`, builds `static`, `dynamic`, `all`, `menu`, ... (heavy rendering/files on the blocking pool), answers JSON bus requests, and writes files in `--noserver` unless `--readonly`.                                                                                        |
@@ -48,30 +48,34 @@ These rules directly guide development:
 The daemon process lifecycle (daemonize, signals, PID file, file logging and log
 rotation) belongs to the Core and the binary; `daemon` is not a runtime module.
 
-The Core has no history and no post-process state: its raw state registry
-holds only the current Raw value, timestamp and validity of each metric, so
-that it can build a raw snapshot every cycle. State is owned where it is
-used: `postprocess` owns the DAG and one previous-cycle snapshot for `n-1`,
-`rrd` persists history in RRD files, `alerts` keeps alert state, `status` and
-`snmp` keep the latest snapshot received on the bus to answer on-demand
-requests, and `web` reads static/RRD files from disk (via the blocking
-pool) and queries modules over the bus. Without `status`, collection,
-post-processing, RRD and alerts keep working; only JSON export is unavailable,
-and `web` answers 503 on JSON endpoints.
+The Core has no history, no authoritative Raw state and no post-process state:
+it collects the Raw values produced by due sources, keeps a read-only Raw cache
+only to resolve `data.<name>` dependencies during collection, and hands the
+collected Raw values to `postprocess`. State is owned where it is used:
+`postprocess` owns the authoritative Raw state, carry-forward, the DAG and one
+previous-cycle snapshot for `n-1`, `rrd` persists history in RRD files,
+`alerts` keeps alert state, `status` and `snmp` keep the latest snapshot
+received on the bus to answer on-demand requests, and `web` reads static/RRD
+files from disk (via the blocking pool) and queries modules over the bus.
+Without `status`, collection, post-processing, RRD and alerts keep working;
+only JSON export is unavailable, and `web` answers 503 on JSON endpoints.
 
 ### Cycle snapshot
 
-`CycleSnapshot` is an immutable, configuration-ordered snapshot of **every**
-metric containing its **Raw** value (the string extracted by the source regex)
-and its **PostProcessed** value (the DAG result, or the Raw value unchanged
-when no formula is configured), plus the numeric interpretation when the
-PostProcessed value is numeric, the last collection timestamp, and validity.
-Downstream modules consume the PostProcessed value as the KPI value; the Raw
-value remains internal to the snapshot and is not exposed in `dynamic.json` or
-SNMP in v1. Static metrics are collected once at startup and carried in every
-snapshot; dynamic metrics are refreshed only on their own interval. Every
-consumer therefore sees every metric on every tick, which is what RRD updates,
-alert evaluation and the JSON/SNMP views rely on.
+`CycleSnapshot` is an immutable, flat, typed snapshot of **every** KPI for one
+Collection cycle, ordered by `KpiId` (all `static` KPIs first, then all
+`dynamic` KPIs, each in configuration order). Each entry carries the
+**PostProcessed** value (the DAG result, or the Raw value unchanged when no
+formula is configured), plus the numeric interpretation when the PostProcessed
+value is numeric, the last collection timestamp, and validity. A published
+snapshot is immutable and shared as `Arc<CycleSnapshot>`: readers do not lock
+collection and do not copy KPI data. The snapshot contains only KPI runtime
+data; it holds no configuration keys, source locations, Raw values or `n-1`.
+Downstream modules consume the PostProcessed value as the KPI value. Static
+metrics are collected once at startup and carried in every snapshot; dynamic
+metrics are refreshed only on their own interval. Every consumer therefore sees
+every metric on every tick, which is what RRD updates, alert evaluation and the
+JSON/SNMP views rely on.
 
 ### Post-process module and DAG
 
@@ -83,7 +87,8 @@ and the bus. It has no Cargo feature and no legacy disable switch. At startup
 - Each configured KPI produces a Raw value and a PostProcessed value. Without a
   formula, the PostProcessed value is the Raw value unchanged.
 - Nodes come from the legacy `static`/`dynamic` configuration; there is no new
-  namespace. References to other KPIs add edges.
+  namespace. KPI references resolve through the Core's `KpiId` table at
+  startup, and references to other KPIs add edges.
 - Inside a KPI formula, `$1` is its own current Raw capture. The additive syntax
   `raw.<kpi>` and `postprocessed.<kpi>` references the current-cycle values of
   another configured KPI; `raw.<kpi>@n-1` and `postprocessed.<kpi>@n-1`
@@ -103,7 +108,7 @@ and the bus. It has no Cargo feature and no legacy disable switch. At startup
   dependency. An optional Perl-compatibility mode is deferred and will be
   rediscussed just before this module is implemented.
 
-On each raw snapshot received:
+On each raw input received:
 
 1. Sources not due this cycle (or static KPIs already collected) carry their last
    known Raw value forward with its original collection timestamp; the DAG is
@@ -123,14 +128,14 @@ On each raw snapshot received:
 4. `n-1` is the value in the previous published cycle's snapshot after
    carry-forward. The module retains only one previous-cycle snapshot; there is
    no `n-k` history. On the first cycle, `n-1` is undefined.
-5. The final `CycleSnapshot` carries both Raw and PostProcessed values.
-   Downstream modules consume the PostProcessed value; Raw stays internal.
+5. The final `CycleSnapshot` carries the PostProcessed value of every KPI.
+   Raw values remain internal to `postprocess` and are not published.
 
-Backpressure follows P8: the Core submits raw snapshots through a dedicated
-bounded FIFO without waiting; if it is full, the new raw snapshot is dropped
-and logged, and no final snapshot is published for that tick. The `postprocess`
-task publishes the final snapshot non-blockingly into each consumer module's
-FIFO.
+Backpressure follows P8: the Core submits collected Raw values through a
+dedicated bounded FIFO without waiting; if it is full, the new raw input is
+dropped and logged, and no final snapshot is published for that tick. The
+`postprocess` task publishes the final snapshot non-blockingly into each
+consumer module's FIFO.
 
 ## 4. Operating flows
 
@@ -140,7 +145,7 @@ FIFO.
 1. Parse CLI and configuration (+ includes, defaults, daemon.user/group)
 2. Validate configuration, build and validate the post-process DAG; apply documented defaults and report invalid entries
 3. Instantiate the compiled modules selected by the legacy switches (including the mandatory postprocess module), subscribe consumers to the bus and spawn their async tasks
-4. Collect static metrics once, run the first dynamic cycle: Core hands the raw snapshot to postprocess, which evaluates the DAG and publishes the first final snapshot
+4. Collect static metrics once, run the first dynamic cycle: Core hands the collected Raw values to postprocess, which updates its Raw state, evaluates the DAG and publishes the first final snapshot
 5. Start web (:8888 HTTP) and, when included, snmp (NDJSON Unix socket) listeners
 6. Start the scheduler loop
 ```
@@ -155,9 +160,9 @@ tick
   └─ sources due this tick, parallel (per-source timeout),
      dependency-ordered on data.<name> references
        └─ regex extraction into Raw values
-            └─ merge retained Raw values → bounded FIFO → postprocess
-                 └─ evaluate DAG (Raw + PostProcessed, carry-forward, n-1)
-                      └─ publish DataCollected(Arc<CycleSnapshot>) on bus
+            └─ collected Raw values → bounded FIFO → postprocess
+                 └─ update Raw state, evaluate DAG (Raw + PostProcessed, carry-forward, n-1)
+                      └─ publish DataCollected(Arc<CycleSnapshot>) on bus (PostProcessed only)
                            ├─ rrd    : writes every configured metric, value or U (blocking pool)
                            ├─ alerts : evaluates rules on current values, emits alert events
                            ├─ status : replaces its snapshot, merges alert state, regenerates JSON
@@ -380,9 +385,9 @@ keep running.
   startup, those selected by the legacy switches. Everything is compiled into
   `rpimonitord` with the same toolchain and lockfile: no extension ABI and no
   version or fingerprint check.
-- `postprocess` follows the same `Module`/async task contract, but receives raw
-  snapshots from the Core through a dedicated bounded FIFO and is the producer
-  of the final `CycleSnapshot` on the bus.
+- `postprocess` follows the same `Module`/async task contract, but receives
+  collected Raw values from the Core through a dedicated bounded FIFO and is
+  the producer of the final `CycleSnapshot` on the bus.
 - Async trait methods return boxed futures (`BoxFuture`); the Core receives the
   runtime `Handle`, bus endpoints and cancellation token through
   `ModuleContext`, and spawns/tracks the tasks. Modules create no runtime and
@@ -402,8 +407,9 @@ The Core provides only: logs, typed config/attributes, the Tokio runtime
 `Handle`, async bus access for event publication and typed requests/replies
 between modules, cancellation tokens, and submission of asynchronous work
 (alert commands, etc.). All types come from `api`. The Core relays no
-business requests, owns no history, and keeps only the current Raw values
-needed to build each raw snapshot; `postprocess` owns the DAG and previous-cycle
+business requests, owns no history, keeps no authoritative Raw state, and
+keeps only a read-only Raw cache used to resolve `data.<name>` dependencies
+during collection; `postprocess` owns the Raw state, the DAG and previous-cycle
 snapshot, and modules keep their own local views of the snapshots they receive.
 
 ### Bus semantics
@@ -414,8 +420,8 @@ snapshot, and modules keep their own local views of the snapshots they receive.
   place. The queue drains in FIFO order. Drops are logged with repeated
   identical messages summarized. Queue capacity has a global default and
   per-module overrides.
-- The Core → `postprocess` raw snapshot FIFO follows the same bounded drop-new
-  semantics: when full, the new raw snapshot is rejected, no final snapshot is
+- The Core → `postprocess` Raw-value FIFO follows the same bounded drop-new
+  semantics: when full, the new raw input is rejected, no final snapshot is
   published for that tick, and the drop is logged.
 - Alert events and typed request/reply messages use separate bus paths; a full
   request queue or an expired deadline returns the existing typed error.
@@ -497,21 +503,21 @@ rpimonitord/                       workspace root, daemon package
 │   ├── core/
 │   │   ├── mod.rs
 │   │   ├── config.rs              config parser, contribution registry and strict checker
+│   │   ├── plan.rs                compiled KPI plan, KpiId and name lookup
 │   │   ├── scheduler.rs           delay, maxinterval, cycle counter
-│   │   ├── collection.rs          parallel collection, dependencies
+│   │   ├── collection.rs          parallel collection, dependencies, read-only Raw cache
 │   │   ├── expressions.rs         regex extraction, expression/DAG parsing, expansion
 │   │   ├── bus.rs                 per-module snapshot FIFOs and typed request/reply
 │   │   ├── logging.rs             file logging, repeated-message summary, rotation
 │   │   ├── host.rs                Host API impl, module registry and tasks
-│   │   ├── runtime.rs             Tokio runtime, blocking pool, shutdown
-│   │   └── state.rs               raw state registry, raw snapshot builder
+│   │   └── runtime.rs             Tokio runtime, blocking pool, shutdown
 │   ├── api/
 │   │   ├── mod.rs                 Module trait, ModuleContext, Host API
-│   │   ├── snapshot.rs            CycleSnapshot, MetricValue (Raw + PostProcessed)
+│   │   ├── snapshot.rs            CycleSnapshot, KpiId, KpiValue (PostProcessed)
 │   │   └── messages.rs            DataCollected, alert events, requests/replies
 │   └── modules/
 │       ├── mod.rs                 cfg-gated registry of module constructors and configuration contributions
-│       ├── postprocess/           mandatory DAG evaluation, n-1, final snapshot publisher
+│       ├── postprocess/           mandatory Raw state, DAG evaluation, n-1, final snapshot publisher
 │       ├── status/                JSON documents
 │       ├── alerts/                state machine
 │       ├── rrd/                   rrrdb driver (async + blocking pool)
@@ -545,8 +551,8 @@ runtime. Nothing is loaded at runtime.
 
 1. Skeleton and logging: workspace, CLI, `-h`, `-V`, built-in file logging and rotation, and the SUT selector in the e2e harness.
 2. Configuration: ordered parser, includes, defaults, `-s`, and side-effect-free `--check-config` with located validation errors. Defaults and strict checks are structured as `ConfigContribution` contributions behind a registry, with the core and `daemon` configuration contributions always compiled and module-specific contributions added with their owning features.
-3. Core collection and post-processing semantics: parallel sources, dependencies, regex extraction into Raw values, timeouts, expression/DAG validation, legacy-compatible plus additive syntax, carry-forward, and `n-1`.
-4. Scheduler and state: LCM scheduling, raw metric state, complete immutable snapshots, and bounded module FIFOs.
+3. Core collection and post-processing semantics: ordered KPI plan and `KpiId` lookup, parallel sources, dependencies, regex extraction into Raw values, timeouts, expression/DAG validation, legacy-compatible plus additive syntax, carry-forward in `postprocess`, and `n-1`.
+4. Scheduler and state: LCM scheduling, authoritative Raw state in `postprocess` (with a read-only Core Raw cache for `data.<name>` dependencies), flat typed immutable snapshots ordered by `KpiId`, and bounded module FIFOs.
 5. Module framework: `Module` trait and `api` module, Cargo features (all enabled by default), task startup/cancellation, legacy module selection, failure containment, light build without `snmp`, and the mandatory `postprocess` module publishing the final snapshot. Features gate module code, optional dependencies and configuration contributions; a disabled feature contributes no defaults and no checker and leaves configured keys opaque.
 6. `status`/JSON and `rrd` modules, including `COUNTER` support in the external `rrrdb` build dependency.
 7. `alerts` module and alert state publication.
