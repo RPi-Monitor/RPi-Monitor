@@ -7,26 +7,8 @@ create a fork from [github](https://github.com/RPi-Monitor/RPi-Monitor)
 **RPi-Monitor** documentation is written in Markdown using
 [mdBook](https://rust-lang.github.io/mdBook/).
 
-### Prepare development environment
-Clone your fork and install mdBook with the following commands:
-
-```text
-git clone git@github.com:${GITHUB_ACCOUNT}/RPi-Monitor.git
-cd RPi-Monitor
-cargo install mdbook --locked
-```
-
-### Generate documentation
-Build the HTML book from the repository root with:
-
-```text
-make -C docs html
-```
-
-The result is in `docs/build/html/`. To preview changes while editing, run
-`mdbook serve docs` from the repository root.
-
-Man pages can be generated with `make -C docs man` (requires Pandoc).
+See [Updating the documentation](44_documentation.md) for instructions to install
+mdBook, preview changes locally, and build the HTML and man-page outputs.
 
 ### Propose a merge request
 Once your modifications are done, you can propose a pull request on github.
