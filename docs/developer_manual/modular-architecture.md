@@ -13,11 +13,12 @@ runtime contracts and operating flows are described in the
 
 ## Module boundaries
 
-The Core owns orchestration and collection: configuration loading, scheduling,
-raw collection, the raw state registry, the Tokio runtime, the bus and Host
-API. It also hosts the daemon process lifecycle: runtime logging and log
-rotation, signals and the PID file. It contains no web, SNMP, RRD, alert or
-post-process business logic.
+The Core owns orchestration and collection: configuration loading and startup
+compilation of the ordered KPI plan and `KpiId` lookup, scheduling, raw
+collection with a read-only Raw cache used only to resolve `data.<name>`
+dependencies, the Tokio runtime, the bus and Host API. It also hosts the daemon
+process lifecycle: runtime logging and log rotation, signals and the PID file.
+It contains no web, SNMP, RRD, alert or post-process business logic.
 
 Each feature is implemented by a module with its own state and responsibilities.
 Modules communicate through the typed bus and Host API rather than direct
@@ -26,7 +27,7 @@ calls, and they receive the runtime handle and shared context from the Core.
 | Module | Cargo feature | Responsibility |
 | --- | --- | --- |
 | `daemon` | none (always compiled) | Configuration-only module (no runtime task): own the `daemon.*` namespace defaults, derived identity fields and validation of parameters such as `loglevel` and `logfile`; modules validate the `daemon.*` keys they consume |
-| `postprocess` | none (always compiled) | Validate and evaluate the post-process DAG; publish the final cycle snapshot |
+| `postprocess` | none (always compiled) | Own the authoritative Raw state, carry-forward, DAG and previous-cycle snapshot; publish the final cycle snapshot |
 | `status` | `status` | Keep the latest snapshot and render the JSON views |
 | `alerts` | `alerts` | Evaluate alert rules and publish alert state |
 | `rrd` | `rrd` | Create and update RRD files |
