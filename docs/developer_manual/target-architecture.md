@@ -239,10 +239,14 @@ signal → stop collection → close listeners, cancel and join module tasks (ti
 
 ### Feature-owned configuration contributions
 
-**Status:** target design; this mechanism is not implemented yet. The current
-implementation still centralises the `daemon`, `snmpagent` and `web` defaults
-and derivations in `loader::resolve` and has no `config::check` module (see
-[Configuration](configuration.md)).
+**Status:** partially implemented. The generic `ConfigContribution` contract,
+`ConfigRegistry` and structured diagnostic types live in
+`config/contribution.rs`, and existing defaults and derived fields are applied
+by owner contributions in `modules/` in the fixed order `core`, `daemon`
+configuration, `postprocess`, `status`, `snmp` and `rrd` (see
+[Configuration](configuration.md)). All contributions are still compiled
+unconditionally, validation is not yet wired into `--check-config`, and there
+is no `config::check` module.
 
 Cargo features are the compile-time boundary for modules and for their
 configuration support. Every feature is enabled in the default build; a custom
@@ -277,9 +281,12 @@ generic configuration layer defines the trait, the shared `Tree` and
 `ResolveContext` types, the diagnostic types and the checker runner:
 
 ```rust
-pub trait ConfigContribution {
+pub trait ConfigContribution: Send + Sync {
+    fn name(&self) -> &'static str;
     fn apply_defaults(&self, tree: &mut Tree, context: &ResolveContext);
-    fn validate(&self, tree: &Tree) -> Result<(), Diagnostic>;
+    fn validate(&self, tree: &Tree) -> Result<(), Diagnostic> {
+        Ok(())
+    }
 }
 ```
 

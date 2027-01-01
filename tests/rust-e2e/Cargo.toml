@@ -68,6 +68,10 @@ path = "tests/uid_gid_resolution.rs"
 name = "configuration_equivalence"
 path = "tests/configuration_equivalence.rs"
 
+[[test]]
+name = "configuration_contributions"
+path = "tests/configuration_contributions.rs"
+
 [dependencies]
 serde_json = "1"
 tempfile = "3"

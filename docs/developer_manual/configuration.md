@@ -1,22 +1,26 @@
 # Configuration
 
-The configuration block lives in `crates/rpimonitord/src/config/` and is split
-into three modules: `loader`, `tree` and `dumper`. The module is compiled into
-`rpimonitord`.
+The generic configuration block lives in `crates/rpimonitord/src/config/` and
+is split into four modules: `loader`, `tree`, `dumper` and `contribution`.
+Configuration owners live in `crates/rpimonitord/src/modules/` and provide
+`ConfigContribution` implementations. The composition root in
+`modules/mod.rs` builds the static `ConfigRegistry` in the fixed order `core`,
+`daemon` configuration, `postprocess`, `status`, `snmp` and `rrd`. At this
+stage every contribution is compiled unconditionally; Cargo-feature gating is
+still target work.
 
 This chapter documents the current implementation. The target architecture
-moves module-specific defaults and strict checks into feature-owned
-configuration contributions; see
+keeps feature-owned strict checks and Cargo-feature-gated contributions; see
 [Feature-owned configuration contributions](target-architecture.md#feature-owned-configuration-contributions).
 
 ## How does it work
 
-Loading, resolution and rendering form a three-stage process centred on a
-single data structure, the configuration `Tree`.
+Loading, registry-driven resolution and rendering form a three-stage process
+centred on a single data structure, the configuration `Tree`.
 
 <figure>
-<img src="images/configuration-flow.drawio.png" alt="Configuration flow from .conf files through the Loader and Tree modules to the Dumper and rendered JSON">
-<figcaption>Configuration flow from <code>.conf</code> files through loading and resolution to the rendered JSON</figcaption>
+<img src="images/configuration-flow.drawio.png" alt="Configuration flow from .conf files through the Loader, the ordered ConfigRegistry contributions and the Tree to the Dumper and rendered JSON">
+<figcaption>Configuration flow from <code>.conf</code> files through loading and registry-driven resolution to the rendered JSON</figcaption>
 </figure>
 
 `loader::load_files` reads the `.conf` files, including files referenced
@@ -31,15 +35,23 @@ three stages: ordered maps, sparse arrays, text or numeric scalars, `undef`,
 shared nodes and per-node source locations. It carries no file-format or
 resolution policy.
 
-`loader::resolve` takes the `Tree` and a `ResolveContext` (the version string
-and host accounts), mutates it in place and returns the resolved `Tree`.
-Resolution applies the documented defaults to `daemon`, `snmpagent` and
-`web.page`, replaces only absent or legacy-falsy values (`undef`, `""` and
-`"0"`), and derives the version, daemon account identifiers, web menu labels,
-intervals, `maxinterval` and `rrd`. It is pure and performs no I/O. The
-resolved configuration is the `Tree` itself: there is no wrapper type and no
-resolution report. Validation remains the responsibility of the layer that
-owns the setting.
+The `contribution` module defines the generic `ConfigContribution` contract,
+`ResolveContext`, `Diagnostic` types and the ordered `ConfigRegistry`. The
+registry takes the `Tree` and a `ResolveContext` (the version string and host
+accounts), applies every contribution in order, mutates the tree in place and
+returns it. It contains no feature-specific rules. Resolution applies defaults
+and derived fields owned by each contribution: the `core` contribution sets
+the root `version`, dynamic interval default and `maxinterval`; the `daemon`
+configuration contribution owns `daemon.*` defaults and derived `uid`/`gid`;
+`status` owns `web.page` defaults, derived `web.menu` and web content
+containers; `snmp` owns `snmpagent.*` defaults; `rrd` derives the shared root
+`rrd` index; and the always-compiled `postprocess` contribution registers
+without adding defaults yet. Contributions replace only absent or
+legacy-falsy values (`undef`, `""` and `"0"`), and resolution stays pure with
+no I/O, printing or logging. The resolved configuration is the `Tree` itself:
+there is no wrapper type and no resolution report. The registry also exposes
+ordered validation that stops at the first structured `Diagnostic`; wiring
+that validation into strict checking remains future work.
 
 `dumper::render(&Tree)` serializes any `Tree` as pretty-printed JSON. It
 preserves map and array order, renders scalars as JSON strings, renders `undef`
@@ -55,9 +67,11 @@ and rendering for `-s`/`--show`.
 <figcaption>UML class view of the current configuration block</figcaption>
 </figure>
 
-- The `Loader` module creates a `LoadOutcome` and, through `loader::resolve`,
-  returns the resolved `Tree`. It owns the legacy value semantics and the
-  RPi-Monitor resolution rules.
+- The `Loader` module creates a `LoadOutcome` and owns legacy value semantics
+  and file parsing; it no longer applies RPi-Monitor defaults or derivations.
+- The `ConfigRegistry` in `config/contribution.rs` owns ordered resolution over
+  the `Tree`; owner contributions in `modules/` supply defaults and derived
+  fields.
 - A `LoadOutcome` owns a `Tree` and contains `LoadEvent` values, each with a
   kind, optional source location and message.
 - The `dumper` module owns the JSON dump format. `render(&Tree) -> Result<String, DumperError>`
@@ -67,8 +81,8 @@ and rendering for `-s`/`--show`.
 - `main.rs` keeps the entry point; `cli.rs` parses options and applies
   command-line daemon overrides, while `show.rs` chains loading, resolution and
   rendering for `-s`/`--show`: it runs `loader::load_files`, applies the CLI
-  overrides through `cli`, runs `loader::resolve` and passes the resulting tree
-  to `dumper::render`.
+  overrides through `cli`, resolves through `modules::config_registry()` and
+  passes the resulting tree to `dumper::render`.
 
 ### Example: monitoring RAM usage
 
@@ -130,7 +144,7 @@ At this stage the tree contains only what the `.conf` files declared: there is
 no `daemon`, no `version`, no `maxinterval`, no `rrd` index, no `web.menu` and
 no `dynamic.1.interval`.
 
-#### Step 2: resolving (`loader::resolve`)
+#### Step 2: resolving (`modules::config_registry().resolve`)
 
 The same `Tree` is mutated in place and returned. Defaults and derived fields
 are now present:

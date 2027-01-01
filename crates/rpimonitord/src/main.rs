@@ -8,6 +8,7 @@ mod cli;
 // fully wired into the binary in #480.
 #[allow(dead_code)]
 mod config;
+mod modules;
 mod show;
 
 use config::loader;
