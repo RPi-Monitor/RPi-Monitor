@@ -11,9 +11,10 @@ rules are in [`AGENTS.md`](../AGENTS.md).
 - **Compatibility is checked against the Perl reference.** The shared black-box
   e2e suite is the primary compatibility oracle for user-observable behavior.
 - **Configuration compatibility follows
-  [`CODING_STANDARDS.md`](../CODING_STANDARDS.md#perl-compatibility).**
-  Security fixes remain separate explicit decisions. Test evidence belongs in
-  the compatibility matrix required there.
+  [`CODING_STANDARDS.md`](../CODING_STANDARDS.md#perl-compatibility).** Add
+  validators incrementally from failing tests; candidate rules are a backlog.
+  E2E cases and linked Rust tests are the compatibility record, not a separate
+  exhaustive matrix. Security fixes remain separate explicit decisions.
 - **Concurrency tests are deterministic.** For module FIFOs and scheduler
   behavior, provoke a stale snapshot (for example a file or value reread then
   rewritten) rather than racing threads.
@@ -37,13 +38,14 @@ rules are in [`AGENTS.md`](../AGENTS.md).
 - **Error and fault-injection tests** cover missing files, malformed input,
   include cycles, invalid configuration and I/O failures. They assert the
   localized error and the absence of unintended side effects.
-- **Compatibility checks** compare the Rust behavior with the Perl reference
-  on the same inputs. Include the accepted-but-surprising configurations and
-  mode-dependent cases required by the compatibility matrix. Normalize values
-  that legitimately vary with time, environment or versions explicitly; never
-  ignore a difference without explanation. Link each matrix row to its
-  differential test and each preserved oddity to its `compatibility:` code
-  comment and regression test.
+- **Compatibility checks** use table-driven E2E cases on the same inputs and
+  execution modes. Run Perl cases before implementing a rejection; use direct
+  Rust pipeline tests before CLI integration, then run the shared suite against
+  both SUTs. Include accepted-but-surprising and mode-dependent cases for
+  implemented rules. Normalize values that legitimately vary with time,
+  environment or versions explicitly; never ignore a difference without
+  explanation. Link each preserved oddity to its `compatibility:` code comment
+  and regression test.
 
 ## Coverage and mutation goals
 
