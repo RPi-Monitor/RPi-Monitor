@@ -877,6 +877,11 @@ fn web_server_serves_existing_static_files_from_webroot() {
     fs::create_dir_all(&addon).expect("create addon directory");
     let addon_marker = b"rpimonitor-addon-file-e2e";
     fs::write(addon.join("widget.js"), addon_marker).expect("write addon fixture");
+    let outside_marker = b"rpimonitor-outside-file-e2e";
+    let outside = directory.path().join("outside.js");
+    fs::write(&outside, outside_marker).expect("write outside fixture");
+    std::os::unix::fs::symlink(&outside, addon.join("escape.js"))
+        .expect("create addon symlink escaping webroot");
     let image_dir = webroot.join("img");
     fs::create_dir_all(&image_dir).expect("create image directory");
     let image_marker = b"rpimonitor-image-file-e2e";
@@ -1051,6 +1056,40 @@ fn web_server_serves_existing_static_files_from_webroot() {
     assert!(
         menu_text.contains("System Status") && menu_text.contains("Trend Statistics"),
         "menu endpoint should expose the configured navigation entries; response={menu_text:?}"
+    );
+
+    for path in [
+        "/addons/../../outside.js",
+        "/addons/sample/escape.js",
+        "/../outside.js",
+    ] {
+        let response = get(path);
+        let response_text = String::from_utf8_lossy(&response);
+        assert!(
+            response_text.starts_with("HTTP/1.1 404")
+                || response_text.starts_with("HTTP/1.0 404"),
+            "path traversal request should return HTTP 404; path={path}; response={response_text:?}"
+        );
+        assert!(
+            !response
+                .windows(outside_marker.len())
+                .any(|window| window == outside_marker),
+            "path traversal request must not expose outside file; path={path}; response={response_text:?}"
+        );
+    }
+
+    let prefixed_addon_response = get("/prefix/addons/sample/widget.js");
+    let prefixed_addon_text = String::from_utf8_lossy(&prefixed_addon_response);
+    assert!(
+        prefixed_addon_text.starts_with("HTTP/1.1 404")
+            || prefixed_addon_text.starts_with("HTTP/1.0 404"),
+        "addon path must be fully matched; response={prefixed_addon_text:?}"
+    );
+    assert!(
+        !prefixed_addon_response
+            .windows(addon_marker.len())
+            .any(|window| window == addon_marker),
+        "prefixed addon path must not serve addon file; response={prefixed_addon_text:?}"
     );
 
     assert!(
