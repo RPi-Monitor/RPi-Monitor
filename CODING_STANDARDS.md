@@ -20,6 +20,24 @@ workflow rules are in [`AGENTS.md`](AGENTS.md).
 - **Strong typing.** Prefer newtypes and dedicated types over catch-all
   primitives when the type can enforce an invariant.
 
+## Perl compatibility
+
+- **The Perl implementation is the observable compatibility oracle.** Every
+  candidate configuration rule requires a compatibility matrix row recording
+  the rule, relevant execution mode, Perl observation, Rust decision and
+  differential test link. Do not generalize mode-dependent behavior to every
+  mode without evidence.
+- **Do not add a rejection solely because a configuration looks malformed,
+  is undocumented, or violates a cleaner rule.** If Perl accepts and uses it
+  successfully, preserve its observable behavior. If Perl accepts it but the
+  behavior is broken or usage-dependent, preserve acceptance and behavior by
+  default. Any compatibility exception requires explicit user approval.
+- **Preserve surprising compatible behavior instead of repairing it.** Do not
+  normalize, compact, disable, or rewrite user configuration to make it more
+  regular. Security fixes are separate explicit decisions, not configuration
+  compatibility exceptions. Record diagnostic differences for inputs Perl
+  cannot load in the compatibility matrix.
+
 ## Comments
 
 - **Comments explain why, not what.** A comment should only be added when it
@@ -34,6 +52,10 @@ workflow rules are in [`AGENTS.md`](AGENTS.md).
 - **Invariant comments are kept.** Comments justifying `unreachable!()`,
   `debug_assert!`, or safety-critical assumptions must be preserved — they
   explain why a guard can be omitted.
+- **Surprising Perl compatibility is documented in code.** Use a short
+  `compatibility:` comment to record the observed Perl behavior and why the
+  Rust code preserves it. Do not simplify or remove that behavior without a
+  separate decision.
 
 ## Safety and linting
 
