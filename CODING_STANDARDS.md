@@ -22,21 +22,26 @@ workflow rules are in [`AGENTS.md`](AGENTS.md).
 
 ## Perl compatibility
 
-- **The Perl implementation is the observable compatibility oracle.** Every
-  candidate configuration rule requires a compatibility matrix row recording
-  the rule, relevant execution mode, Perl observation, Rust decision and
-  differential test link. Do not generalize mode-dependent behavior to every
-  mode without evidence.
-- **Do not add a rejection solely because a configuration looks malformed,
-  is undocumented, or violates a cleaner rule.** If Perl accepts and uses it
-  successfully, preserve its observable behavior. If Perl accepts it but the
-  behavior is broken or usage-dependent, preserve acceptance and behavior by
-  default. Any compatibility exception requires explicit user approval.
+- **The Perl implementation is the observable compatibility oracle.** Drive
+  configuration validation incrementally from table-driven E2E cases in the
+  relevant execution mode. Candidate rules are a backlog, not an exhaustive
+  upfront documentation exercise; E2E cases and linked Rust tests are the
+  compatibility record. Do not generalize mode-dependent behavior without
+  evidence.
+- **Every implemented rejection needs a same-mode Perl E2E observation and a
+  Rust regression test.** Before CLI integration, a direct Rust pipeline test
+  may provide the Rust side; run the shared E2E case against both SUTs once
+  available. Do not reject solely because a configuration looks malformed,
+  undocumented, or cleaner to reject. If Perl accepts and uses it successfully,
+  preserve its observable behavior. If Perl accepts it but the behavior is
+  broken or usage-dependent, preserve acceptance and behavior by default. Any
+  compatibility exception requires explicit user approval.
 - **Preserve surprising compatible behavior instead of repairing it.** Do not
   normalize, compact, disable, or rewrite user configuration to make it more
-  regular. Security fixes are separate explicit decisions, not configuration
-  compatibility exceptions. Record diagnostic differences for inputs Perl
-  cannot load in the compatibility matrix.
+  regular. A covered oddity has a regression test and, when non-obvious, a
+  short `compatibility:` comment. Record intentional diagnostic differences
+  next to the differential test. Security fixes are separate explicit decisions,
+  not configuration compatibility exceptions.
 
 ## Comments
 
