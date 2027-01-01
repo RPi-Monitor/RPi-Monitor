@@ -10,11 +10,10 @@ rules are in [`AGENTS.md`](../AGENTS.md).
   state or precise error, not merely the absence of a panic.
 - **Compatibility is checked against the Perl reference.** The shared black-box
   e2e suite is the primary compatibility oracle for user-observable behavior.
-- **Compatibility takes precedence over cleaner validation rules.** A
-  configuration accepted and used successfully in Perl must remain accepted
-  and behave identically in Rust in the same execution mode. Every candidate
-  configuration rejection needs a differential Perl case in that mode before
-  it can become a rule.
+- **Configuration compatibility follows
+  [`CODING_STANDARDS.md`](../CODING_STANDARDS.md#perl-compatibility).**
+  Security fixes remain separate explicit decisions. Test evidence belongs in
+  the compatibility matrix required there.
 - **Concurrency tests are deterministic.** For module FIFOs and scheduler
   behavior, provoke a stale snapshot (for example a file or value reread then
   rewritten) rather than racing threads.
@@ -39,12 +38,12 @@ rules are in [`AGENTS.md`](../AGENTS.md).
   include cycles, invalid configuration and I/O failures. They assert the
   localized error and the absence of unintended side effects.
 - **Compatibility checks** compare the Rust behavior with the Perl reference
-  on the same inputs. Include accepted-but-surprising configurations and
-  mode-dependent cases. Normalize values that legitimately vary with time,
-  environment or versions explicitly; never ignore a difference without
-  explanation. Every confirmed configuration rejection links to the Perl
-  observation that justifies it, and every preserved oddity links to its
-  `compatibility:` code comment and regression test.
+  on the same inputs. Include the accepted-but-surprising configurations and
+  mode-dependent cases required by the compatibility matrix. Normalize values
+  that legitimately vary with time, environment or versions explicitly; never
+  ignore a difference without explanation. Link each matrix row to its
+  differential test and each preserved oddity to its `compatibility:` code
+  comment and regression test.
 
 ## Coverage and mutation goals
 

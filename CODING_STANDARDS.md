@@ -22,19 +22,21 @@ workflow rules are in [`AGENTS.md`](AGENTS.md).
 
 ## Perl compatibility
 
-- **The Perl implementation is the observable compatibility oracle.** Do not
-  reject a configuration that Perl accepts and uses successfully in the
-  relevant execution mode solely because it looks malformed, is undocumented,
-  or violates a cleaner validation rule.
-- **Validate every candidate configuration rule against Perl in the relevant
-  execution mode.** Record the observed behavior and the decision in the
-  ticket and its differential test. Do not generalize mode-dependent behavior
-  to every mode without evidence.
+- **The Perl implementation is the observable compatibility oracle.** Every
+  candidate configuration rule requires a compatibility matrix row recording
+  the rule, relevant execution mode, Perl observation, Rust decision and
+  differential test link. Do not generalize mode-dependent behavior to every
+  mode without evidence.
+- **Do not add a rejection solely because a configuration looks malformed,
+  is undocumented, or violates a cleaner rule.** If Perl accepts and uses it
+  successfully, preserve its observable behavior. If Perl accepts it but the
+  behavior is broken or usage-dependent, preserve acceptance and behavior by
+  default. Any compatibility exception requires explicit user approval.
 - **Preserve surprising compatible behavior instead of repairing it.** Do not
   normalize, compact, disable, or rewrite user configuration to make it more
-  regular. Security fixes are explicit exceptions and require user approval.
-  Record diagnostic differences for inputs Perl cannot load in the
-  compatibility matrix.
+  regular. Security fixes are separate explicit decisions, not configuration
+  compatibility exceptions. Record diagnostic differences for inputs Perl
+  cannot load in the compatibility matrix.
 
 ## Comments
 
