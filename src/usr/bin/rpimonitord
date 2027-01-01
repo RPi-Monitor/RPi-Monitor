@@ -317,6 +317,7 @@ sub CreateRRD
 package Server;
 use strict;
 use POSIX;
+use Cwd 'abs_path';
 use IO::Handle;
 use HTTP::Daemon;
 use HTTP::Status;
@@ -351,6 +352,24 @@ sub SendFile
   $connection->close();
 
   return 1;
+}
+
+sub SendFileFromBase
+{
+  my $this = shift;
+  my $connection = shift;
+  my $base = shift;
+  my $path = shift;
+
+  my $base_dir = abs_path($base);
+  my $file = abs_path("$base/$path");
+  return 0 unless defined $base_dir && defined $file;
+  return 0 unless -f $file;
+
+  $base_dir =~ s{/$}{};
+  return 0 unless $file =~ /^\Q$base_dir\E\//;
+
+  return $this->SendFile($connection, $file);
 }
 
 sub SendJSON
@@ -406,6 +425,11 @@ sub DoGET
   my $path = $_;
   $this->Debug(2, "$path");
 
+  if ( $path =~ m{(?:^|/)\.\.(?:/|$)} ) {
+    $this->SendError(404);
+    return;
+  }
+
   #The file need to be known or we return an error
   my $isvalid;
   foreach(@{$this->{'paths'}}) {
@@ -427,14 +451,17 @@ sub DoGET
     }
 
     # Check for valid addon
-    if ( $path =~ /\/addons\/(.*)\/(.*)\.(js|html|css)/ ) {
+    if ( $path =~ m{^/addons/(.+)/([^/]+)\.(js|html|css)$} ) {
       $path = "/addons/$1/$2.$3";
       $isvalid=1;
     }
   }
 
   #$isvalid or $connection->send_error(404,"<br><b>$path</b> not in <br>". join ('<br>',@{$this->{'paths'}} )) and return;
-  $isvalid or $this->SendError(404);
+  if ( ! $isvalid ) {
+    $this->SendError(404);
+    return;
+  }
 
   $path =~ /dynamic\.json/  and $this->SendStatus( $configuration ) and return;
   $path =~ /static\.json/  and $this->SendJSON($this->{'static'}) and return;
@@ -455,14 +482,14 @@ sub DoGET
     $path =~ /index\.html/ and $path =~ s/index/status/;
 
     #If the file exists we return it
-    -f "$configuration->{'daemon'}->{'webroot'}/$path" and $this->SendFile($connection, "$configuration->{'daemon'}->{'webroot'}/$path") and return;
-    -f "$configuration->{'daemon'}->{'datastore'}/$path" and $this->SendFile($connection, "$configuration->{'daemon'}->{'datastore'}/$path") and return;
+    $this->SendFileFromBase($connection, $configuration->{'daemon'}->{'webroot'}, $path) and return;
+    $this->SendFileFromBase($connection, $configuration->{'daemon'}->{'datastore'}, $path) and return;
   }
 
   $this->Debug(2,"Can't find $path");
 
   #Finally send error
-  $this->SendError();
+  $this->SendError(404);
 }
 
 sub Run
