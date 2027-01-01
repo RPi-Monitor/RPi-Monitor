@@ -1,0 +1,8 @@
+.git
+.gitignore
+.github
+docs
+badges
+tests
+*.md
+!README.md
